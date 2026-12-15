@@ -408,8 +408,8 @@ function renderInfo() {
   $('infoTrialLine').textContent = st.kind === 'licensed' ? 'Спасибо! Доступ открыт навсегда на этом устройстве.' : st.kind === 'trial' ? 'Сейчас действует бесплатный пробный период: ' + daysLeft(st.left) + ' дн. Затем кнопка «Ответ» станет платной.' : 'Пробный период завершён. Оплати один раз — и кнопка «Ответ» твоя навсегда.';
   const lic = st.e && st.e.license;
   $('payBlock').hidden = !!lic; $('receiptPanel').hidden = !lic;
-  if (lic) { $('rcKey').textContent = lic.key; $('rcDate').textContent = new Date(lic.issuedAt).toLocaleDateString('ru-RU'); $('rcAmount').textContent = lic.amount + ' ₽ · карта •••• ' + lic.last4; }
-  $('payBadge').hidden = P.MODE !== 'mock'; $('payHint').hidden = P.MODE !== 'mock';
+  if (lic) { $('rcKey').textContent = lic.key; $('rcDate').textContent = new Date(lic.issuedAt).toLocaleDateString('ru-RU'); $('rcAmount').textContent = lic.amount + ' ₽ · ' + (lic.last4 ? 'карта •••• ' + lic.last4 : 'оплата через Robokassa'); }
+  $('payBadge').hidden = P.modeNow() !== 'mock'; $('payHint').hidden = P.modeNow() !== 'mock';
 }
 async function submitPay(e) {
   e.preventDefault();

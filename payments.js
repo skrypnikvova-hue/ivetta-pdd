@@ -32,24 +32,26 @@ window.IvettaPayments = (function () {
     if (!r.ok) { const e = new Error('server_' + r.status); e.code = 'server'; throw e; }
     return r.json();
   }
+  // ВИТОК 81: device-local ключ доступа (guard продукта на бэкенде)
+  function accessKey() {
+    let k = localStorage.getItem('ivetta_access_key');
+    if (!k) { k = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('ivetta_access_key', k); }
+    return k;
+  }
   async function backendPay(card) {
-    const idem = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
-    const created = await bpost('/api/pay/create', { amount: PRICE, idempotenceKey: idem, description: 'Ivetta PDD — пожизненный доступ', returnUrl: location.origin + location.pathname });
-    if (created.redirect_url) { sessionStorage.setItem('ivetta_pay_id', created.id); location.assign(created.redirect_url); return new Promise(() => {}); }
-    const conf = await bpost('/api/pay/confirm', { paymentId: created.id, card: { number: card.number, exp: card.exp, cvc: card.cvc } });
-    if (conf.status !== 'succeeded') { const e = new Error(conf.status); e.code = conf.status; throw e; }
-    const l = conf.license;
-    return { id: created.id, key: l.key, issuedAt: l.issuedAt, amount: l.amount, currency: CURRENCY, last4: l.last4, provider: 'backend' };
+    const created = await bpost('/api/payments/pdd/init', { tariff: 'full', accessKey: accessKey() });
+    if (created.payUrl) { sessionStorage.setItem('ivetta_pay_id', created.paymentId); location.assign(created.payUrl); return new Promise(() => {}); }
+    const e = new Error('no_pay_url'); e.code = 'server'; throw e;
   }
   async function resumePay() {
     const id = new URLSearchParams(location.search).get('pay_id') || sessionStorage.getItem('ivetta_pay_id');
     if (!id || !base()) return null;
     sessionStorage.removeItem('ivetta_pay_id');
     try {
-      const r = await fetch(base() + '/api/pay/' + id);
+      const r = await fetch(base() + '/api/payments/pdd/status/' + id);
       if (!r.ok) return null;
       const s = await r.json();
-      if (s.status === 'succeeded' && s.license) { const l = s.license; return { id: id, key: l.key, issuedAt: l.issuedAt, amount: l.amount, currency: CURRENCY, last4: l.last4, provider: 'backend' }; }
+      if (s.status === 'succeeded' && s.license) { const l = s.license; return { id: id, key: l.key, issuedAt: l.issuedAt, amount: l.amount, currency: CURRENCY, last4: l.last4 || null, provider: 'robokassa' }; }
     } catch (e) {}
     return null;
   }

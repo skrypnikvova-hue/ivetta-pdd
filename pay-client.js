@@ -20,16 +20,19 @@ window.IvettaPay = (function () {
       else res({ ok: false, mode: 'mock', error: 'invalid' });
     }, 900));
   }
+  // ВИТОК 81: device-local ключ доступа (guard продукта на бэкенде)
+  function accessKey() {
+    let k = localStorage.getItem('ivetta_access_key');
+    if (!k) { k = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('ivetta_access_key', k); }
+    return k;
+  }
   async function pay(card) {
     if (!base()) return mockPay(card);
-    const idem = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-    const created = await post('/api/pay/create', { amount: 399, idempotenceKey: idem, description: 'Ivetta PDD — пожизненный доступ' });
-    if (created.redirect_url) return { ok: false, redirect: true, url: created.redirect_url, id: created.id, mode: 'backend' };
-    const conf = await post('/api/pay/confirm', { paymentId: created.id, card: card });
-    if (conf.status !== 'succeeded') return { ok: false, mode: 'backend', error: conf.status };
-    return { ok: true, mode: 'backend', license: conf.license };
+    const created = await post('/api/payments/pdd/init', { tariff: 'full', accessKey: accessKey() });
+    if (created.payUrl) { sessionStorage.setItem('ivetta_pay_id', created.paymentId); location.assign(created.payUrl); return new Promise(() => {}); }
+    return { ok: false, mode: 'backend', error: 'no_pay_url' };
   }
-  function status(id) { return get('/api/pay/' + id); }
+  function status(id) { return get('/api/payments/pdd/status/' + id); }
   async function resume() {
     const u = new URLSearchParams(location.search);
     const id = u.get('id') || u.get('orderId');
