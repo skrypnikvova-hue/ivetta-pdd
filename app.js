@@ -418,9 +418,16 @@ async function submitPay(e) {
   $('errNumber').textContent = v.errors.number || ''; $('errExp').textContent = v.errors.exp || ''; $('errCvc').textContent = v.errors.cvc || '';
   $('payError').hidden = true;
   if (!v.ok) return;
+  // ВИТОК 87: в боевом режиме чек по 54-ФЗ уходит покупателю — email обязателен
+  const email = $('payEmail') ? $('payEmail').value.trim() : '';
+  if (P.modeNow() === 'backend') {
+    const okEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+    $('errEmail').textContent = okEmail ? '' : 'Укажи email — на него придёт чек';
+    if (!okEmail) return;
+  }
   const btn = $('payBtn'); btn.disabled = true; btn.classList.add('loading'); btn.textContent = 'Обработка платежа…';
   try {
-    const lic = await P.pay(card);
+    const lic = await P.pay(card, email);
     const ent = getEnt() || { trialStart: Date.now() }; ent.license = lic; store.set('ent', JSON.stringify(ent));
     sfx.win(); confetti(); toast('Доступ активирован пожизненно 🎉');
     syncControls(); renderInfo(); refreshMenu();
@@ -577,6 +584,9 @@ if (window.IvettaPayments && window.IvettaPayments.modeNow && window.IvettaPayme
   });
   const pb = document.getElementById('payBtn');
   if (pb) pb.textContent = 'Оплатить 399 ₽ на странице банка';
+  // ВИТОК 87: email для чека показываем только в боевом режиме
+  const ef = document.getElementById('emailField');
+  if (ef) ef.hidden = false;
 }
 (async () => {
   const P = window.IvettaPayments;

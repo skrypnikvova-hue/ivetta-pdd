@@ -38,8 +38,8 @@ window.IvettaPayments = (function () {
     if (!k) { k = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('ivetta_access_key', k); }
     return k;
   }
-  async function backendPay(card) {
-    const created = await bpost('/api/payments/pdd/init', { tariff: 'full', accessKey: accessKey() });
+  async function backendPay(card, email) {
+    const created = await bpost('/api/payments/pdd/init', { tariff: 'full', accessKey: accessKey(), ...(email ? { email } : {}) });
     if (created.payUrl) { sessionStorage.setItem('ivetta_pay_id', created.paymentId); location.assign(created.payUrl); return new Promise(() => {}); }
     const e = new Error('no_pay_url'); e.code = 'server'; throw e;
   }
@@ -55,8 +55,8 @@ window.IvettaPayments = (function () {
     } catch (e) {}
     return null;
   }
-  async function pay(card) {
-    if (modeNow() === 'backend' || modeNow() === 'yookassa') return backendPay(card);
+  async function pay(card, email) {
+    if (modeNow() === 'backend' || modeNow() === 'yookassa') return backendPay(card, email);
     await delay(1500);
     const n = digits(card.number);
     if (n === '4000000000000002') { const e = new Error('declined'); e.code = 'declined'; throw e; }

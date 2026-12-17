@@ -137,6 +137,10 @@
             <label class="field"><span>Срок</span><input id="cardExp" inputmode="numeric" autocomplete="cc-exp" placeholder="ММ/ГГ" maxlength="5"><small class="err" id="errExp"></small></label>
             <label class="field"><span>CVC</span><input id="cardCvc" inputmode="numeric" autocomplete="cc-csc" placeholder="•••" maxlength="4" type="password"><small class="err" id="errCvc"></small></label>
           </div>
+          <label class="field" id="emailField" hidden><span>Email для чека</span>
+            <input id="payEmail" type="email" autocomplete="email" placeholder="you@example.ru" maxlength="120">
+            <small class="err" id="errEmail"></small>
+          </label>
           <div class="pay-error" id="payError" hidden></div>
           <button class="nav-btn primary big" id="payBtn" type="submit">Оплатить 399 ₽</button>
           <p class="pay-hint" id="payHint">Тестовые карты: 4111 1111 1111 1111 — успех; 4000 0000 0000 0002 — отказ.</p>
