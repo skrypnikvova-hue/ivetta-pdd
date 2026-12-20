@@ -47,19 +47,36 @@ window.IvettaPayments = (function () {
     if (!k) { k = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('ivetta_access_key', k); }
     return k;
   }
-  // ВИТОК 102: server-side lifetime entitlement — device-token (cookie+localStorage), restore по email
-  const TOKEN_KEY = 'ivetta_device_token';
-  function deviceToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
-  function setDeviceToken(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
-  async function restoreByEmail(email) {
+  // ВИТОК 102/103: server-side lifetime entitlement — bearer в localStorage 'pdd_ent' (кросс-origin, НЕ cookie)
+  const TOKEN_KEY = 'pdd_ent';
+  const LEGACY_TOKEN_KEY = 'ivetta_device_token';
+  function deviceToken() {
+    try {
+      const t = localStorage.getItem(TOKEN_KEY);
+      if (t) return t;
+      const legacy = localStorage.getItem(LEGACY_TOKEN_KEY);
+      if (legacy) { localStorage.setItem(TOKEN_KEY, legacy); localStorage.removeItem(LEGACY_TOKEN_KEY); return legacy; }
+      return null;
+    } catch (e) { return null; }
+  }
+  function setDeviceToken(t) {
+    try {
+      if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(LEGACY_TOKEN_KEY);
+    } catch (e) {}
+  }
+  // ВИТОК 103: restore по email ИЛИ номеру заказа из чека
+  async function restoreByKey(key) {
+    const body = /@/.test(key) ? { email: key.trim() } : { orderId: key.trim() };
     let r;
     try {
-      r = await fetch(base() + '/api/pdd/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+      r = await fetch(base() + '/api/pdd/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     } catch (e) { const n = new Error('Сеть недоступна. Попробуйте ещё раз.'); n.code = 'network'; throw n; }
     const j = await r.json().catch(() => null);
     if (!j) { const e = new Error('Не удалось связаться с сервером. Попробуйте ещё раз.'); e.code = 'server'; throw e; }
-    return j; // {ok:true, token, license} | {ok:false, message}
+    return j; // {ok:true, token, email, orderId, license} | {ok:false, message}
   }
+  async function restoreByEmail(email) { return restoreByKey(email); }
   async function checkEntitlement() {
     const t = deviceToken();
     if (!t || !base()) return null;
@@ -71,7 +88,16 @@ window.IvettaPayments = (function () {
   }
   async function backendPay(card, email) {
     const created = await bpost('/api/payments/pdd/init', { tariff: 'full', accessKey: accessKey(), ...(email ? { email } : {}) });
-    if (created.payUrl) { sessionStorage.setItem('ivetta_pay_id', created.paymentId); location.assign(created.payUrl); return new Promise(() => {}); }
+    if (created.payUrl) {
+      sessionStorage.setItem('ivetta_pay_id', created.paymentId);
+      // ВИТОК 103: номер заказа для поллинга restore после оплаты (invId из payUrl)
+      try {
+        const inv = new URL(created.payUrl).searchParams.get('InvId');
+        if (inv) localStorage.setItem('pdd_pending_order', inv);
+      } catch (e) {}
+      location.assign(created.payUrl);
+      return new Promise(() => {});
+    }
     const e = new Error('no_pay_url'); e.code = 'server'; throw e;
   }
   async function resumePay() {
@@ -94,5 +120,5 @@ window.IvettaPayments = (function () {
     return { id: 'pay_' + Date.now().toString(36), key: 'IVETTA-' + rnd() + '-' + rnd(), issuedAt: Date.now(), amount: PRICE, currency: CURRENCY, last4: null, provider: 'mock' };
   }
 
-  return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow, deviceToken, setDeviceToken, restoreByEmail, checkEntitlement };
+  return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow, deviceToken, setDeviceToken, restoreByEmail, restoreByKey, checkEntitlement };
 })();

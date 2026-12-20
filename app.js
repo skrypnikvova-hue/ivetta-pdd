@@ -570,16 +570,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
   $('restoreSubmit').addEventListener('click', async () => {
-    const email = $('restoreEmail').value.trim();
-    const okEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
-    $('errRestore').textContent = okEmail ? '' : 'Укажи email, указанный при оплате';
+    const key = $('restoreEmail').value.trim();
+    const okKey = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(key) || /^[0-9]{1,12}$/.test(key);
+    $('errRestore').textContent = okKey ? '' : 'Укажи email при оплате или номер заказа из чека';
     $('restoreError').hidden = true;
-    if (!okEmail) return;
-    const btn = $('restoreSubmit'); btn.disabled = true; btn.textContent = 'Проверяем…';
+    if (!okKey) return;
+    const btn = $('restoreSubmit'); btn.disabled = true; btn.textContent = 'Ищем…';
     try {
-      const res = await P.restoreByEmail(email);
+      const res = await P.restoreByKey(key);
       if (res.ok && res.token && res.license) {
         P.setDeviceToken(res.token);
+        try { localStorage.removeItem('pdd_pending_order'); } catch (e) {}
         const ent = getEnt() || { trialStart: Date.now() };
         ent.license = { id: res.license.key, key: res.license.key, issuedAt: res.license.issuedAt, amount: res.license.amount, currency: res.license.currency, last4: null, provider: res.license.provider };
         store.set('ent', JSON.stringify(ent));
@@ -588,7 +589,7 @@ document.addEventListener('DOMContentLoaded', () => {
         syncControls(); renderInfo(); refreshMenu();
       } else {
         $('restoreError').hidden = false;
-        $('restoreError').textContent = res.message || 'Покупка не найдена. Проверьте email или напишите в поддержку.';
+        $('restoreError').textContent = res.message || 'Не найдено. Проверьте email или номер заказа из чека.';
         sfx.bad();
       }
     } catch (err) {
@@ -599,8 +600,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('copyRestoreLink').addEventListener('click', async () => {
     const t = P.deviceToken();
-    if (!t) { toast('Сначала восстанови доступ по email — тогда появится ссылка'); return; }
-    const link = location.origin + location.pathname + '?restore_token=' + encodeURIComponent(t);
+    if (!t) { toast('Сначала восстанови доступ по email или номеру заказа — тогда появится ссылка'); return; }
+    const link = location.origin + location.pathname + '#ent=' + encodeURIComponent(t);
     try { await navigator.clipboard.writeText(link); toast('Ссылка скопирована — открой её на другом устройстве'); }
     catch (e) { toast('Ссылка: ' + link); }
   });
@@ -616,37 +617,46 @@ document.addEventListener('DOMContentLoaded', () => {
   if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('./service-worker.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); }); }
 });
 /* ВИТОК 100: redirect-only чекаут в HTML (card-полей нет); email видим всегда, кнопка «…на странице банка» */
-/* ВИТОК 102: server-side entitlement — доступ проверяется с сервера, не только localStorage */
+/* ВИТОК 102/103: server-side entitlement — доступ проверяется с сервера, не только localStorage */
+function applyServerLicense(lic, msg) {
+  const ent = getEnt() || { trialStart: Date.now() };
+  ent.license = { id: lic.key, key: lic.key, issuedAt: lic.issuedAt, amount: lic.amount, currency: lic.currency, last4: null, provider: lic.provider };
+  store.set('ent', JSON.stringify(ent));
+  sfx.win(); confetti(); toast(msg);
+  syncControls(); renderInfo(); refreshMenu();
+}
 async function validateServerAccess() {
   const P = window.IvettaPayments;
-  if (!P || !P.checkEntitlement) return;
-  const e = getEnt();
-  if (!e || !e.license || !P.deviceToken()) return;
+  if (!P || !P.checkEntitlement || !P.deviceToken()) return;
   const res = await P.checkEntitlement();
+  if (res && res.active && res.license) {
+    const e = getEnt();
+    if (!e || !e.license) applyServerLicense(res.license, 'Доступ подтверждён сервером ✓');
+    return;
+  }
   if (res && res.active === false) {
     P.setDeviceToken(null);
-    const ent = getEnt() || { trialStart: Date.now() };
-    delete ent.license;
-    store.set('ent', JSON.stringify(ent));
-    toast('Доступ отозван (возврат оплаты). Если это ошибка — напиши в поддержку.');
-    syncControls(); renderInfo(); refreshMenu();
+    const ent = getEnt();
+    if (ent && ent.license) {
+      delete ent.license;
+      store.set('ent', JSON.stringify(ent));
+      toast('Доступ отозван (возврат оплаты). Если это ошибка — напиши в поддержку.');
+      syncControls(); renderInfo(); refreshMenu();
+    }
   }
 }
 (async () => {
   const P = window.IvettaPayments;
   if (!P || !P.resumePay) return;
-  // ВИТОК 102: кросс-девайс restore-ссылка (?restore_token=…)
-  const rt = new URLSearchParams(location.search).get('restore_token');
+  // 1. ВИТОК 103: bearer deep-link #ent= (кросс-origin, НЕ cookie); legacy ?restore_token= сохранён
+  const hashEnt = (location.hash.match(/#ent=([^&]+)/) || [])[1];
+  const rt = hashEnt ? decodeURIComponent(hashEnt) : new URLSearchParams(location.search).get('restore_token');
   if (rt && P.setDeviceToken && P.checkEntitlement) {
     P.setDeviceToken(rt);
     history.replaceState(null, '', location.pathname);
     const res = await P.checkEntitlement();
     if (res && res.active && res.license) {
-      const ent = getEnt() || { trialStart: Date.now() };
-      ent.license = { id: res.license.key, key: res.license.key, issuedAt: res.license.issuedAt, amount: res.license.amount, currency: res.license.currency, last4: null, provider: res.license.provider };
-      store.set('ent', JSON.stringify(ent));
-      sfx.win(); confetti(); toast('Доступ восстановлен на этом устройстве 🎉');
-      syncControls(); renderInfo(); refreshMenu();
+      applyServerLicense(res.license, 'Доступ восстановлен на этом устройстве 🎉');
     } else {
       P.setDeviceToken(null);
       toast('Ссылка восстановления недействительна или доступ отозван');
@@ -654,20 +664,37 @@ async function validateServerAccess() {
     }
     return;
   }
+  // 2. ВИТОК 103: pending order (ставится при init) → поллинг restore{orderId} до оплаты
+  let pending = null; try { pending = localStorage.getItem('pdd_pending_order'); } catch (e) {}
+  if (pending && P.restoreByKey) {
+    for (let i = 0; i < 60; i++) {
+      try {
+        const res = await P.restoreByKey(pending);
+        if (res.ok && res.token && res.license) {
+          P.setDeviceToken(res.token);
+          try { localStorage.removeItem('pdd_pending_order'); } catch (e) {}
+          applyServerLicense(res.license, 'Оплата подтверждена — доступ активирован пожизненно 🎉');
+          return;
+        }
+      } catch (e) {}
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+  // 3. resume последнего платежа (?pay_id= / sessionStorage)
   const hadPayId = new URLSearchParams(location.search).has('pay_id');
   const lic = await P.resumePay();
-  if (!lic) {
-    // ВИТОК 100: возврат из банка без успеха — отдельное сообщение + retry (paywall)
-    if (hadPayId) { toast('Оплата не завершена на странице банка. Попробуй ещё раз'); show('info'); }
-    await validateServerAccess();
+  if (lic) {
+    history.replaceState(null, '', location.pathname);
+    const ent = getEnt() || { trialStart: Date.now() };
+    ent.license = lic;
+    store.set('ent', JSON.stringify(ent));
+    sfx.win(); confetti(); toast('Оплата подтверждена банком — доступ активирован пожизненно 🎉');
+    syncControls(); renderInfo(); refreshMenu();
     return;
   }
-  history.replaceState(null, '', location.pathname);
-  const ent = getEnt() || { trialStart: Date.now() };
-  ent.license = lic;
-  store.set('ent', JSON.stringify(ent));
-  sfx.win(); confetti(); toast('Оплата подтверждена банком — доступ активирован пожизненно 🎉');
-  syncControls(); renderInfo(); refreshMenu();
+  if (hadPayId) { toast('Оплата не завершена на странице банка. Попробуй ещё раз'); show('info'); }
+  // 4. сохранённый pdd_ent → серверная проверка (unlock или revoke)
+  await validateServerAccess();
 })();
 (function(){
   var SIG = 'karusel-znaniy';

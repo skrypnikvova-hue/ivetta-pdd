@@ -139,12 +139,13 @@
         </form>
         <button class="link-btn" id="restoreBtn">Восстановить покупку</button>
         <div id="restoreBlock" hidden>
-          <label class="field"><span>Email, указанный при оплате</span>
-            <input id="restoreEmail" type="email" autocomplete="email" placeholder="you@example.ru" maxlength="120">
+          <label class="field"><span>Email или номер заказа из чека</span>
+            <input id="restoreEmail" type="text" inputmode="email" autocomplete="email" placeholder="you@example.ru или 716519260" maxlength="120">
             <small class="err" id="errRestore"></small>
           </label>
           <button class="nav-btn primary" id="restoreSubmit" type="button">Восстановить доступ</button>
           <div class="pay-error" id="restoreError" hidden></div>
+          <p class="pay-hint">Номер заказа есть в письме-чеке (напр. 716519260).</p>
         </div>
       </div>
       <div id="receiptPanel" hidden>
