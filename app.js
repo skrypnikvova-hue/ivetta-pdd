@@ -555,7 +555,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('pgRange7').addEventListener('click', () => { pgRange = 7; renderProgress(); });
   $('pgRange14').addEventListener('click', () => { pgRange = 14; renderProgress(); });
   $('payForm').addEventListener('submit', submitPay);
-  // ВИТОК 100: restore — сначала локальная лицензия, затем серверный статус последнего платежа
+  // ВИТОК 100/102: restore — локальная лицензия → серверный статус последнего платежа → email (кросс-девайс)
   $('restoreBtn').addEventListener('click', async () => {
     const e = getEnt();
     if (e && e.license) { toast('Покупка уже активна на этом устройстве ✓'); return; }
@@ -565,8 +565,44 @@ document.addEventListener('DOMContentLoaded', () => {
       sfx.win(); confetti(); toast('Покупка восстановлена — доступ активен пожизненно 🎉');
       syncControls(); renderInfo(); refreshMenu();
     } else {
-      toast('Покупок на этом устройстве не найдено. Если оплата прошла — напиши в поддержку, мы разберёмся.');
+      $('restoreBlock').hidden = false;
+      $('restoreEmail').focus();
     }
+  });
+  $('restoreSubmit').addEventListener('click', async () => {
+    const email = $('restoreEmail').value.trim();
+    const okEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+    $('errRestore').textContent = okEmail ? '' : 'Укажи email, указанный при оплате';
+    $('restoreError').hidden = true;
+    if (!okEmail) return;
+    const btn = $('restoreSubmit'); btn.disabled = true; btn.textContent = 'Проверяем…';
+    try {
+      const res = await P.restoreByEmail(email);
+      if (res.ok && res.token && res.license) {
+        P.setDeviceToken(res.token);
+        const ent = getEnt() || { trialStart: Date.now() };
+        ent.license = { id: res.license.key, key: res.license.key, issuedAt: res.license.issuedAt, amount: res.license.amount, currency: res.license.currency, last4: null, provider: res.license.provider };
+        store.set('ent', JSON.stringify(ent));
+        $('restoreBlock').hidden = true;
+        sfx.win(); confetti(); toast('Доступ восстановлен — активен пожизненно 🎉');
+        syncControls(); renderInfo(); refreshMenu();
+      } else {
+        $('restoreError').hidden = false;
+        $('restoreError').textContent = res.message || 'Покупка не найдена. Проверьте email или напишите в поддержку.';
+        sfx.bad();
+      }
+    } catch (err) {
+      $('restoreError').hidden = false;
+      $('restoreError').textContent = err.message || 'Не удалось связаться с сервером. Попробуйте ещё раз.';
+      sfx.bad();
+    } finally { btn.disabled = false; btn.textContent = 'Восстановить доступ'; }
+  });
+  $('copyRestoreLink').addEventListener('click', async () => {
+    const t = P.deviceToken();
+    if (!t) { toast('Сначала восстанови доступ по email — тогда появится ссылка'); return; }
+    const link = location.origin + location.pathname + '?restore_token=' + encodeURIComponent(t);
+    try { await navigator.clipboard.writeText(link); toast('Ссылка скопирована — открой её на другом устройстве'); }
+    catch (e) { toast('Ссылка: ' + link); }
   });
   let tx = 0, ty = 0;
   $('card').addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
@@ -575,19 +611,55 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') { closeSheets(); $('lightbox').hidden = true; return; }
     if (!$('quizView').hidden && $('scrim').hidden) { if (e.key === 'ArrowRight') next(); else if (e.key === 'ArrowLeft') prev(); else if (/^[1-9]$/.test(e.key)) { const b = $('answers').children[+e.key - 1]; if (b && !b.disabled) b.click(); } }
   });
-  setInterval(() => { syncControls(); if (document.body.dataset.view === 'home') refreshHome(); if (document.body.dataset.view === 'info') renderInfo(); }, 60000);
+  setInterval(() => { syncControls(); if (document.body.dataset.view === 'home') refreshHome(); if (document.body.dataset.view === 'info') renderInfo(); validateServerAccess(); }, 60000);
   if (!storageOK) toast('Приватный режим: прогресс сохранится только до закрытия вкладки');
   if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('./service-worker.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); }); }
 });
 /* ВИТОК 100: redirect-only чекаут в HTML (card-полей нет); email видим всегда, кнопка «…на странице банка» */
+/* ВИТОК 102: server-side entitlement — доступ проверяется с сервера, не только localStorage */
+async function validateServerAccess() {
+  const P = window.IvettaPayments;
+  if (!P || !P.checkEntitlement) return;
+  const e = getEnt();
+  if (!e || !e.license || !P.deviceToken()) return;
+  const res = await P.checkEntitlement();
+  if (res && res.active === false) {
+    P.setDeviceToken(null);
+    const ent = getEnt() || { trialStart: Date.now() };
+    delete ent.license;
+    store.set('ent', JSON.stringify(ent));
+    toast('Доступ отозван (возврат оплаты). Если это ошибка — напиши в поддержку.');
+    syncControls(); renderInfo(); refreshMenu();
+  }
+}
 (async () => {
   const P = window.IvettaPayments;
   if (!P || !P.resumePay) return;
+  // ВИТОК 102: кросс-девайс restore-ссылка (?restore_token=…)
+  const rt = new URLSearchParams(location.search).get('restore_token');
+  if (rt && P.setDeviceToken && P.checkEntitlement) {
+    P.setDeviceToken(rt);
+    history.replaceState(null, '', location.pathname);
+    const res = await P.checkEntitlement();
+    if (res && res.active && res.license) {
+      const ent = getEnt() || { trialStart: Date.now() };
+      ent.license = { id: res.license.key, key: res.license.key, issuedAt: res.license.issuedAt, amount: res.license.amount, currency: res.license.currency, last4: null, provider: res.license.provider };
+      store.set('ent', JSON.stringify(ent));
+      sfx.win(); confetti(); toast('Доступ восстановлен на этом устройстве 🎉');
+      syncControls(); renderInfo(); refreshMenu();
+    } else {
+      P.setDeviceToken(null);
+      toast('Ссылка восстановления недействительна или доступ отозван');
+      show('info');
+    }
+    return;
+  }
   const hadPayId = new URLSearchParams(location.search).has('pay_id');
   const lic = await P.resumePay();
   if (!lic) {
     // ВИТОК 100: возврат из банка без успеха — отдельное сообщение + retry (paywall)
     if (hadPayId) { toast('Оплата не завершена на странице банка. Попробуй ещё раз'); show('info'); }
+    await validateServerAccess();
     return;
   }
   history.replaceState(null, '', location.pathname);

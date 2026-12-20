@@ -138,6 +138,14 @@
           <p class="pay-hint" id="payHint">Вы перейдёте на защищённую страницу банка (Robokassa). Данные карты вводятся только там — мы их не видим и не храним.</p>
         </form>
         <button class="link-btn" id="restoreBtn">Восстановить покупку</button>
+        <div id="restoreBlock" hidden>
+          <label class="field"><span>Email, указанный при оплате</span>
+            <input id="restoreEmail" type="email" autocomplete="email" placeholder="you@example.ru" maxlength="120">
+            <small class="err" id="errRestore"></small>
+          </label>
+          <button class="nav-btn primary" id="restoreSubmit" type="button">Восстановить доступ</button>
+          <div class="pay-error" id="restoreError" hidden></div>
+        </div>
       </div>
       <div id="receiptPanel" hidden>
         <div class="receipt">
@@ -147,6 +155,7 @@
           <div class="rc-row"><span>Дата</span><span id="rcDate"></span></div>
           <div class="rc-row"><span>Сумма</span><span id="rcAmount"></span></div>
         </div>
+        <button class="link-btn" id="copyRestoreLink" type="button">Ссылка для других устройств</button>
       </div>
     </div>
   </section>

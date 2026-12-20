@@ -47,6 +47,28 @@ window.IvettaPayments = (function () {
     if (!k) { k = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('ivetta_access_key', k); }
     return k;
   }
+  // ВИТОК 102: server-side lifetime entitlement — device-token (cookie+localStorage), restore по email
+  const TOKEN_KEY = 'ivetta_device_token';
+  function deviceToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+  function setDeviceToken(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+  async function restoreByEmail(email) {
+    let r;
+    try {
+      r = await fetch(base() + '/api/pdd/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    } catch (e) { const n = new Error('Сеть недоступна. Попробуйте ещё раз.'); n.code = 'network'; throw n; }
+    const j = await r.json().catch(() => null);
+    if (!j) { const e = new Error('Не удалось связаться с сервером. Попробуйте ещё раз.'); e.code = 'server'; throw e; }
+    return j; // {ok:true, token, license} | {ok:false, message}
+  }
+  async function checkEntitlement() {
+    const t = deviceToken();
+    if (!t || !base()) return null;
+    try {
+      const r = await fetch(base() + '/api/pdd/entitlement', { headers: { Authorization: 'Bearer ' + t } });
+      if (!r.ok) return null;
+      return await r.json(); // {active:true, license} | {active:false}
+    } catch (e) { return null; }
+  }
   async function backendPay(card, email) {
     const created = await bpost('/api/payments/pdd/init', { tariff: 'full', accessKey: accessKey(), ...(email ? { email } : {}) });
     if (created.payUrl) { sessionStorage.setItem('ivetta_pay_id', created.paymentId); location.assign(created.payUrl); return new Promise(() => {}); }
@@ -60,7 +82,7 @@ window.IvettaPayments = (function () {
       const r = await fetch(base() + '/api/payments/pdd/status/' + id);
       if (!r.ok) return null;
       const s = await r.json();
-      if (s.status === 'succeeded' && s.license) { const l = s.license; return { id: id, key: l.key, issuedAt: l.issuedAt, amount: l.amount, currency: CURRENCY, last4: l.last4 || null, provider: 'robokassa' }; }
+      if (s.status === 'succeeded' && s.license) { const l = s.license; if (s.restoreToken) setDeviceToken(s.restoreToken); return { id: id, key: l.key, issuedAt: l.issuedAt, amount: l.amount, currency: CURRENCY, last4: l.last4 || null, provider: 'robokassa' }; }
     } catch (e) {}
     return null;
   }
@@ -72,5 +94,5 @@ window.IvettaPayments = (function () {
     return { id: 'pay_' + Date.now().toString(36), key: 'IVETTA-' + rnd() + '-' + rnd(), issuedAt: Date.now(), amount: PRICE, currency: CURRENCY, last4: null, provider: 'mock' };
   }
 
-  return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow };
+  return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow, deviceToken, setDeviceToken, restoreByEmail, checkEntitlement };
 })();
