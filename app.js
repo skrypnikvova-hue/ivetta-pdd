@@ -409,33 +409,32 @@ function renderInfo() {
   const lic = st.e && st.e.license;
   $('payBlock').hidden = !!lic; $('receiptPanel').hidden = !lic;
   if (lic) { $('rcKey').textContent = lic.key; $('rcDate').textContent = new Date(lic.issuedAt).toLocaleDateString('ru-RU'); $('rcAmount').textContent = lic.amount + ' ₽ · ' + (lic.last4 ? 'карта •••• ' + lic.last4 : 'оплата через Robokassa'); }
-  $('payBadge').hidden = P.modeNow() !== 'mock'; $('payHint').hidden = P.modeNow() !== 'mock';
+  $('payBadge').hidden = P.modeNow() !== 'mock';
+  $('payHint').textContent = P.modeNow() === 'mock' ? 'Демо-режим: оплата имитируется локально, без банка.' : 'Вы перейдёте на защищённую страницу банка (Robokassa). Данные карты вводятся только там — мы их не видим и не храним.';
 }
 async function submitPay(e) {
   e.preventDefault();
-  const card = { number: $('cardNumber').value, exp: $('cardExp').value, cvc: $('cardCvc').value };
-  const v = P.validateCard(card);
-  $('errNumber').textContent = v.errors.number || ''; $('errExp').textContent = v.errors.exp || ''; $('errCvc').textContent = v.errors.cvc || '';
   $('payError').hidden = true;
-  if (!v.ok) return;
-  // ВИТОК 87: в боевом режиме чек по 54-ФЗ уходит покупателю — email обязателен
+  // ВИТОК 100: redirect-only чекаут — данные карты только на странице банка; email обязателен (чек 54-ФЗ)
   const email = $('payEmail') ? $('payEmail').value.trim() : '';
-  if (P.modeNow() === 'backend') {
-    const okEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
-    $('errEmail').textContent = okEmail ? '' : 'Укажи email — на него придёт чек';
-    if (!okEmail) return;
-  }
-  const btn = $('payBtn'); btn.disabled = true; btn.classList.add('loading'); btn.textContent = 'Обработка платежа…';
+  const okEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+  $('errEmail').textContent = okEmail ? '' : 'Укажи email — на него придёт чек';
+  if (!okEmail) return;
+  const backend = P.modeNow() === 'backend';
+  const btn = $('payBtn'); btn.disabled = true; btn.classList.add('loading'); btn.textContent = backend ? 'Переходим в банк…' : 'Обработка платежа…';
   try {
-    const lic = await P.pay(card, email);
+    const lic = await P.pay(null, email);
     const ent = getEnt() || { trialStart: Date.now() }; ent.license = lic; store.set('ent', JSON.stringify(ent));
     sfx.win(); confetti(); toast('Доступ активирован пожизненно 🎉');
     syncControls(); renderInfo(); refreshMenu();
   } catch (err) {
     $('payError').hidden = false;
-    $('payError').textContent = err.code === 'declined' ? 'Банк отклонил платёж. Попробуй другую карту.' : err.code === 'backend_required' ? 'Боевой эквайринг требует подключения бэкенда.' : 'Платёж не прошёл. Проверь данные карты.';
+    $('payError').textContent = err.code === 'declined' ? 'Банк отклонил платёж. Попробуй ещё раз или другую карту.'
+      : err.code === 'server' ? (err.message || 'Не удалось создать платёж. Попробуйте ещё раз.')
+      : err.code === 'network' ? 'Сеть недоступна. Попробуйте ещё раз.'
+      : 'Платёж не прошёл. Попробуйте ещё раз.';
     sfx.bad();
-  } finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = 'Оплатить ' + P.PRICE + ' ₽'; }
+  } finally { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = 'Оплатить ' + P.PRICE + ' ₽ на странице банка'; }
 }
 function openSheet(id) { closeSheets(); $('scrim').hidden = false; $(id).hidden = false; if (id === 'ticketSheet') buildTickets(); if (id === 'topicSheet') buildTopics(); if (id === 'menuSheet') refreshMenu(); }
 function closeSheets() { $('scrim').hidden = true; ['menuSheet', 'ticketSheet', 'topicSheet', 'catSheet'].forEach(i => $(i).hidden = true); }
@@ -555,11 +554,20 @@ document.addEventListener('DOMContentLoaded', () => {
   $('lightbox').addEventListener('click', () => { $('lightbox').hidden = true; });
   $('pgRange7').addEventListener('click', () => { pgRange = 7; renderProgress(); });
   $('pgRange14').addEventListener('click', () => { pgRange = 14; renderProgress(); });
-  $('cardNumber').addEventListener('input', e => { e.target.value = P.digits(e.target.value).slice(0, 16).replace(/(\d{4})(?=\d)/g, '$1 '); });
-  $('cardExp').addEventListener('input', e => { const d = P.digits(e.target.value).slice(0, 4); e.target.value = d.length > 2 ? d.slice(0, 2) + '/' + d.slice(2) : d; });
-  $('cardCvc').addEventListener('input', e => { e.target.value = P.digits(e.target.value).slice(0, 4); });
   $('payForm').addEventListener('submit', submitPay);
-  $('restoreBtn').addEventListener('click', () => { const e = getEnt(); toast(e && e.license ? 'Покупка уже активна на этом устройстве ✓' : 'Покупок на этом устройстве не найдено'); });
+  // ВИТОК 100: restore — сначала локальная лицензия, затем серверный статус последнего платежа
+  $('restoreBtn').addEventListener('click', async () => {
+    const e = getEnt();
+    if (e && e.license) { toast('Покупка уже активна на этом устройстве ✓'); return; }
+    const lic = await P.resumePay();
+    if (lic) {
+      const ent = getEnt() || { trialStart: Date.now() }; ent.license = lic; store.set('ent', JSON.stringify(ent));
+      sfx.win(); confetti(); toast('Покупка восстановлена — доступ активен пожизненно 🎉');
+      syncControls(); renderInfo(); refreshMenu();
+    } else {
+      toast('Покупок на этом устройстве не найдено. Если оплата прошла — напиши в поддержку, мы разберёмся.');
+    }
+  });
   let tx = 0, ty = 0;
   $('card').addEventListener('touchstart', e => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
   $('card').addEventListener('touchend', e => { if (!$('scrim').hidden || !$('lightbox').hidden) return; const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; if (Math.abs(dx) > 60 && Math.abs(dy) < 80) dx < 0 ? next() : prev(); }, { passive: true });
@@ -571,28 +579,17 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!storageOK) toast('Приватный режим: прогресс сохранится только до закрытия вкладки');
   if ('serviceWorker' in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.register('./service-worker.js').catch(() => {}); navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); }); }
 });
-/* ivetta: backend resume + backend form mode */
-if (window.IvettaPayments && window.IvettaPayments.modeNow && window.IvettaPayments.modeNow() === 'backend') {
-  window.IvettaPayments.validateCard = () => ({ ok: true, errors: {} });
-  ['cardNumber', 'cardExp', 'cardCvc', 'errNumber', 'errExp', 'errCvc'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.style.display = 'none';
-      const lb = el.previousElementSibling;
-      if (lb && lb.tagName === 'LABEL') lb.style.display = 'none';
-    }
-  });
-  const pb = document.getElementById('payBtn');
-  if (pb) pb.textContent = 'Оплатить 399 ₽ на странице банка';
-  // ВИТОК 87: email для чека показываем только в боевом режиме
-  const ef = document.getElementById('emailField');
-  if (ef) ef.hidden = false;
-}
+/* ВИТОК 100: redirect-only чекаут в HTML (card-полей нет); email видим всегда, кнопка «…на странице банка» */
 (async () => {
   const P = window.IvettaPayments;
   if (!P || !P.resumePay) return;
+  const hadPayId = new URLSearchParams(location.search).has('pay_id');
   const lic = await P.resumePay();
-  if (!lic) return;
+  if (!lic) {
+    // ВИТОК 100: возврат из банка без успеха — отдельное сообщение + retry (paywall)
+    if (hadPayId) { toast('Оплата не завершена на странице банка. Попробуй ещё раз'); show('info'); }
+    return;
+  }
   history.replaceState(null, '', location.pathname);
   const ent = getEnt() || { trialStart: Date.now() };
   ent.license = lic;

@@ -28,8 +28,17 @@ window.IvettaPayments = (function () {
   function modeNow() { return localStorage.getItem('ivetta_pay_mode') || (window.IVETTA_PAY_BASE ? 'backend' : MODE); }
   function base() { return (localStorage.getItem('ivetta_pay_base') || window.IVETTA_PAY_BASE || '').replace(/\/$/, ''); }
   async function bpost(path, obj) {
-    const r = await fetch(base() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
-    if (!r.ok) { const e = new Error('server_' + r.status); e.code = 'server'; throw e; }
+    let r;
+    try {
+      r = await fetch(base() + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
+    } catch (e) { const n = new Error('Сеть недоступна. Попробуйте ещё раз.'); n.code = 'network'; throw n; }
+    if (!r.ok) {
+      // ВИТОК 100: конкретная ошибка сервера (например, «Укажите email для чека» / PCI-guard)
+      const body = await r.json().catch(() => null);
+      const msg = body && body.message;
+      const e = new Error(Array.isArray(msg) ? msg.join('; ') : (msg || 'Не удалось создать платёж. Попробуйте ещё раз.'));
+      e.code = 'server'; e.status = r.status; throw e;
+    }
     return r.json();
   }
   // ВИТОК 81: device-local ключ доступа (guard продукта на бэкенде)
@@ -57,12 +66,10 @@ window.IvettaPayments = (function () {
   }
   async function pay(card, email) {
     if (modeNow() === 'backend' || modeNow() === 'yookassa') return backendPay(card, email);
-    await delay(1500);
-    const n = digits(card.number);
-    if (n === '4000000000000002') { const e = new Error('declined'); e.code = 'declined'; throw e; }
-    if (!luhn(n)) { const e = new Error('invalid'); e.code = 'invalid_card'; throw e; }
+    // ВИТОК 100: redirect-only — mock-демо без card-полей (карта не собирается нигде, кроме банка)
+    await delay(1200);
     const rnd = () => Math.random().toString(36).slice(2, 6).toUpperCase();
-    return { id: 'pay_' + Date.now().toString(36), key: 'IVETTA-' + rnd() + '-' + rnd(), issuedAt: Date.now(), amount: PRICE, currency: CURRENCY, last4: n.slice(-4), provider: 'mock' };
+    return { id: 'pay_' + Date.now().toString(36), key: 'IVETTA-' + rnd() + '-' + rnd(), issuedAt: Date.now(), amount: PRICE, currency: CURRENCY, last4: null, provider: 'mock' };
   }
 
   return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow };
