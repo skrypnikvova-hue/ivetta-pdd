@@ -1,4 +1,4 @@
-const CACHE = 'ivetta-pdd-v14';
+const CACHE = 'ivetta-pdd-v15';
 const SHELL = [
   './', './index.html', './style.css', './pay-config.js', './payments.js', './app.js', './manifest.json',
   './icon.svg', './icon-192.png', './icon-512.png', './icon-512-maskable.png', './apple-touch-icon.png', './home.jpg',

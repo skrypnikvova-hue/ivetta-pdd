@@ -66,8 +66,16 @@ window.IvettaPayments = (function () {
     } catch (e) {}
   }
   // ВИТОК 103: restore по email ИЛИ номеру заказа из чека
+  // ВИТОК 105: deviceId — токен на устройство (concurrent ≥2, restore не вытесняет предыдущие)
+  function deviceId() {
+    try {
+      let d = localStorage.getItem('pdd_device_id');
+      if (!d) { d = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)); localStorage.setItem('pdd_device_id', d); }
+      return d;
+    } catch (e) { return undefined; }
+  }
   async function restoreByKey(key) {
-    const body = /@/.test(key) ? { email: key.trim() } : { orderId: key.trim() };
+    const body = /@/.test(key) ? { email: key.trim(), deviceId: deviceId() } : { orderId: key.trim(), deviceId: deviceId() };
     let r;
     try {
       r = await fetch(base() + '/api/pdd/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -120,5 +128,5 @@ window.IvettaPayments = (function () {
     return { id: 'pay_' + Date.now().toString(36), key: 'IVETTA-' + rnd() + '-' + rnd(), issuedAt: Date.now(), amount: PRICE, currency: CURRENCY, last4: null, provider: 'mock' };
   }
 
-  return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow, deviceToken, setDeviceToken, restoreByEmail, restoreByKey, checkEntitlement };
+  return { MODE, PRICE, CURRENCY, TRIAL_DAYS, luhn, validateCard, pay, digits, resumePay, base, modeNow, deviceToken, setDeviceToken, restoreByEmail, restoreByKey, checkEntitlement, deviceId };
 })();
