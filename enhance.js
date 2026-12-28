@@ -391,6 +391,9 @@
     else if (/^[1-9]$/.test(e.key)) { var b = v2.answers.children[+e.key - 1]; if (b && !b.disabled) { b.click(); } }
   });
   document.addEventListener('DOMContentLoaded', function () {
+    var infoItem = document.querySelector('.menu-item[data-nav="info"]');
+    var menuList = document.querySelector('#menuSheet .menu-list');
+    if (infoItem && menuList && menuList.firstElementChild !== infoItem) { menuList.insertBefore(infoItem, menuList.firstElementChild); }
     var mistakes = document.querySelector('.menu-item[data-nav="mistakes"]');
     if (mistakes && !el('kzBadgeSprint')) {
       var item = document.createElement('button'); item.type = 'button'; item.className = 'menu-item';
