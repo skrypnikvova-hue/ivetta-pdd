@@ -4,7 +4,9 @@
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   var S = load();
-  S.runs = S.runs || []; S.answered = S.answered || {}; S.marathon = S.marathon || { mode: false, seed: 0, order: [], pos: 0, cat: 'CD' };
+  S.runs = S.runs || []; S.answered = S.answered || {};
+  S.marathon = S.marathon || { mode: false, seed: 0, order: [], pos: 0, cat: 'CD' };
+  S.marathon.ledger = S.marathon.ledger || {};
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function shuffled(ids, seed) { var r = mulberry(seed); var a = ids.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function newSeed() { var s; do { s = (Math.random() * 2147483647) | 0; } while (s === S.marathon.seed); return s; }
@@ -28,200 +30,378 @@
     if (banks[c]) { cb(banks[c]); return; }
     fetch(bankPath(c)).then(function (r) { return r.text(); }).then(function (t) { var j; try { j = JSON.parse(t); } catch (e) { var m = t.match(/=\s*(\[[\s\S]*\]|\{[\s\S]*\})\s*;?\s*$/); j = m ? JSON.parse(m[1]) : []; } banks[c] = norm(j); cb(banks[c]); }).catch(function () { cb([]); });
   }
+  function sndTap() { if (window.tone) { tone(520, .06, 'triangle', .05); } }
+  function sndOk() { if (window.tone) { tone(660, .12); tone(880, .18, 'sine', .1, .09); } }
+  function sndBad() { if (window.tone) { tone(150, .22, 'square', .06); } }
+  function sndWin() { if (window.tone) { [523, 659, 784, 1043].forEach(function (f, i) { tone(f, .22, 'sine', .1, i * .11); }); } }
+  function fmtDur(secs) { var m = Math.floor(secs / 60), s = Math.floor(secs % 60); return m + ':' + (s < 10 ? '0' : '') + s; }
+  function fmtWhen(iso) { var d = new Date(iso); return d.toLocaleDateString('ru-RU') + ', ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
   var css = document.createElement('style');
-  css.textContent = ':root{--kz-asphalt:#0e1420;--kz-surface:#161e2e;--kz-overlay:#1d2739;--kz-ink:#f2ead8;--kz-cool:#9aa3c0;--kz-amber:#ffb347;--kz-blue:#4dc3ff;--kz-green:#3ddc97;--kz-red:#ff5d6c;--kz-magenta:#ff5d8f}' +
-    '.kz-chipbar{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));right:12px;z-index:45;display:flex;gap:8px}' +
-    'body[data-view="quiz"] .kz-chipbar{bottom:calc(96px + env(safe-area-inset-bottom))}' +
-    '.kz-chip{padding:9px 14px;border-radius:999px;border:1px solid rgba(255,179,71,.5);background:linear-gradient(120deg,rgba(255,179,71,.18),rgba(255,93,143,.16));color:var(--kz-amber);font:700 12px/1 system-ui,sans-serif;letter-spacing:.08em;cursor:pointer;backdrop-filter:blur(6px);transition:transform .15s,background .2s}' +
-    '.kz-chip:hover{transform:translateY(-1px);background:linear-gradient(120deg,rgba(255,179,71,.3),rgba(255,93,143,.24))}' +
-    '.kz-ov{position:fixed;inset:0;z-index:9999;background:radial-gradient(80% 60% at 20% 0%,rgba(77,195,255,.12),transparent 60%),radial-gradient(70% 50% at 85% 10%,rgba(255,93,143,.1),transparent 60%),var(--kz-asphalt);color:var(--kz-ink);overflow-y:auto;animation:kzIn .35s cubic-bezier(.2,.8,.2,1) both;font-family:system-ui,sans-serif}' +
-    ' @keyframes kzIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}' +
-    '.kz-ov::-webkit-scrollbar{width:10px}.kz-ov::-webkit-scrollbar-track{background:var(--kz-surface)}.kz-ov::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--kz-amber),var(--kz-magenta));border-radius:8px;border:2px solid var(--kz-surface)}' +
-    '.kz-wrap{max-width:860px;margin:0 auto;padding:22px 18px 60px}' +
-    '.kz-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}' +
-    '.kz-title{font:800 22px/1.2 system-ui,sans-serif;letter-spacing:.06em;background:linear-gradient(90deg,var(--kz-amber),var(--kz-magenta),var(--kz-blue));-webkit-background-clip:text;background-clip:text;color:transparent}' +
-    '.kz-btn{padding:10px 16px;border-radius:12px;border:1px solid rgba(61,220,151,.45);background:rgba(61,220,151,.12);color:var(--kz-green);font:700 13px/1 system-ui,sans-serif;cursor:pointer;transition:background .2s,transform .15s}' +
-    '.kz-btn:hover{background:rgba(61,220,151,.24)}.kz-btn:active{transform:scale(.96)}' +
-    '.kz-btn.kz-warn{border-color:rgba(255,93,108,.5);background:rgba(255,93,108,.12);color:var(--kz-red)}' +
-    '.kz-btn.kz-blue{border-color:rgba(77,195,255,.5);background:rgba(77,195,255,.12);color:var(--kz-blue)}' +
-    '.kz-card{background:linear-gradient(160deg,var(--kz-surface),var(--kz-overlay));border:1px solid rgba(154,163,192,.22);border-radius:18px;padding:18px;margin:12px 0;animation:kzIn .3s both}' +
-    '.kz-q{font:600 16px/1.5 system-ui,sans-serif;margin:10px 0 14px}' +
-    '.kz-img{display:block;max-width:100%;border-radius:12px;margin:0 0 12px}' +
-    '.kz-opt{display:block;width:100%;text-align:left;margin:8px 0;padding:12px 14px;border-radius:12px;border:1px solid rgba(154,163,192,.3);background:rgba(14,20,32,.6);color:var(--kz-ink);font:500 14px/1.4 system-ui,sans-serif;cursor:pointer;transition:border-color .2s,background .2s,transform .15s}' +
-    '.kz-opt:hover{border-color:var(--kz-blue);background:rgba(77,195,255,.08)}' +
-    '.kz-opt.kz-good{border-color:var(--kz-green);background:rgba(61,220,151,.16)}' +
-    '.kz-opt.kz-bad{border-color:var(--kz-red);background:rgba(255,93,108,.14)}' +
-    '.kz-meta{color:var(--kz-cool);font:500 12px/1.5 system-ui,sans-serif}' +
-    '.kz-timer{font:800 30px/1 system-ui,sans-serif;color:var(--kz-amber);letter-spacing:.06em}' +
-    '.kz-timer.kz-low{color:var(--kz-red);animation:kzPulse .5s infinite}' +
-    ' @keyframes kzPulse{50%{opacity:.55}}' +
-    '.kz-tabs{display:flex;gap:8px;margin:14px 0}' +
-    '.kz-tab{padding:9px 16px;border-radius:999px;border:1px solid rgba(154,163,192,.3);background:transparent;color:var(--kz-cool);font:700 12px/1 system-ui,sans-serif;cursor:pointer}' +
-    '.kz-tab.kz-on{border-color:rgba(255,179,71,.55);background:linear-gradient(120deg,rgba(255,179,71,.18),rgba(255,93,143,.14));color:var(--kz-ink)}' +
-    '.kz-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:12px 14px;border-radius:14px;border:1px solid rgba(154,163,192,.18);background:rgba(22,30,46,.7);margin:8px 0}' +
-    '.kz-toggle{margin-top:10px;padding:10px 16px;border-radius:12px;border:1px solid rgba(255,179,71,.5);background:rgba(255,179,71,.12);color:var(--kz-amber);font:700 13px/1 system-ui,sans-serif;cursor:pointer}' +
-    '.kz-toggle.kz-on{border-color:rgba(61,220,151,.55);background:rgba(61,220,151,.14);color:var(--kz-green)}' +
-    '.kz-sel{padding:10px 12px;border-radius:12px;border:1px solid rgba(77,195,255,.45);background:var(--kz-surface);color:var(--kz-ink);font:600 14px/1 system-ui,sans-serif}' +
-    ' @media (max-width:720px){.kz-wrap{padding:16px 12px 50px}.kz-title{font-size:18px}.kz-timer{font-size:24px}}';
+  css.textContent =
+    'body{--bar-h:140px}' +
+    'body[data-view="home"]{--bar-h:140px}' +
+    'body[data-view="home"] .appbar{--bar-h:140px}' +
+    'body[data-view="quiz"],body[data-view="kzSprint"],body[data-view="kzMarathon"]{--bar-h:210px}' +
+    'body[data-view="kzSprint"] #stage,body[data-view="kzMarathon"] #stage{padding-top:2px;padding-bottom:calc(94px + env(safe-area-inset-bottom))}' +
+    'body[data-view="kzSprint"] .bg,body[data-view="kzMarathon"] .bg{display:none}' +
+    '.kz-switch-col{display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:stretch}' +
+    '.kz-switch-col .switch{width:100%;justify-content:space-between}' +
+    '.kz-switch-col #catChip{align-self:flex-end;margin-top:2px}' +
+    '.kz-qcard{padding:16px;box-shadow:none;animation:none}' +
+    '.kz-qtext{font-size:18px;line-height:1.32;margin-bottom:12px;font-weight:750;letter-spacing:-.2px}' +
+    '.kz-imgwrap{margin:0 0 12px;border-radius:var(--r-md);overflow:hidden;border:0;background:var(--surface);cursor:zoom-in;position:relative}' +
+    '.kz-imgwrap img{display:block;width:100%;height:200px;object-fit:contain;background:#fff}' +
+    '.kz-imgwrap figcaption{position:absolute;right:8px;bottom:8px;font-size:10.5px;font-weight:700;color:#fff;background:rgba(29,27,38,.6);padding:3px 8px;border-radius:6px}' +
+    '.kz-answers{display:flex;flex-direction:column;gap:10px}' +
+    '.kz-qcard .auto-bar{border-radius:0 0 var(--r-lg) var(--r-lg)}' +
+    '.kz-prev{flex:1 1 0}.kz-next{flex:2 1 0}' +
+    '.cat-switch.kz-seg{background:var(--surface-2);border:1px solid var(--line);backdrop-filter:none;-webkit-backdrop-filter:none;align-self:flex-start;margin:0 0 12px}' +
+    '.cat-switch.kz-seg button{color:var(--muted)}' +
+    '.cat-switch.kz-seg button.active{color:#fff}' +
+    '.kz-setup-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}' +
+    '.kz-setup-label{font-size:12.5px;font-weight:800;color:var(--muted);letter-spacing:.4px}' +
+    '.kz-jlist{display:flex;flex-direction:column;gap:6px}' +
+    '.kz-empty{color:var(--muted);font-size:14px;line-height:1.55;text-align:center;padding:18px 0}' +
+    '.kz-start{width:100%}';
   document.head.appendChild(css);
-  var actx = null, master = null, muted = false;
-  function beep(f, d, type) { if (muted) { return; } try { if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = 0.06; master.connect(actx.destination); } var o = actx.createOscillator(); o.type = type || 'sine'; o.frequency.value = f; var g = actx.createGain(); g.gain.value = 0.0001; o.connect(g); g.connect(master); var t = actx.currentTime; g.gain.exponentialRampToValueAtTime(1, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.start(t); o.stop(t + d + 0.05); } catch (e) {} }
-  function fmt(iso) { var d = new Date(iso); return d.toLocaleDateString('ru-RU') + ' ' + d.toLocaleTimeString('ru-RU'); }
-  function closeOv() { var o = document.querySelector('.kz-ov'); if (o) { o.remove(); } }
-  function ov(title) {
-    closeOv();
-    var o = document.createElement('div'); o.className = 'kz-ov';
-    o.innerHTML = '<div class="kz-wrap"><div class="kz-top"><span class="kz-title">' + title + '</span><span style="flex:1"></span><button class="kz-btn kz-blue" id="kz-mute">звук вкл</button><button class="kz-btn kz-warn" id="kz-close">Закрыть</button></div><div id="kz-body"></div></div>';
-    document.body.appendChild(o);
-    o.querySelector('#kz-close').onclick = closeOv;
-    var mb = o.querySelector('#kz-mute');
-    mb.onclick = function () { muted = !muted; if (master) { master.gain.value = muted ? 0 : 0.06; } mb.textContent = muted ? 'звук выкл' : 'звук вкл'; mb.classList.toggle('kz-warn', muted); };
-    return o.querySelector('#kz-body');
-  }
-  function runner(body, ids, opts) {
-    var pos = opts.pos || 0, correct = 0, answered = 0;
-    var startISO = new Date().toISOString();
-    var card = document.createElement('div'); card.className = 'kz-card'; body.appendChild(card);
-    var timerEl = null, tEnd = 0, tIv = 0;
-    if (opts.minutes) {
-      tEnd = Date.now() + opts.minutes * 60000;
-      var th = document.createElement('div'); th.className = 'kz-card'; th.innerHTML = '<span class="kz-meta">спринт · ' + opts.minutes + ' мин · без подсказок</span><div class="kz-timer" id="kz-timer"></div>'; body.insertBefore(th, card);
-      timerEl = th.querySelector('#kz-timer');
-      tIv = setInterval(function () { var left = Math.max(0, tEnd - Date.now()); var m = Math.floor(left / 60000), s = Math.floor(left % 60000 / 1000); timerEl.textContent = m + ':' + (s < 10 ? '0' : '') + s; timerEl.classList.toggle('kz-low', left < 15000); if (left <= 0) { finish(); } }, 250);
-    }
-    function finish() {
-      clearInterval(tIv);
-      var endISO = new Date().toISOString();
-      var run = { type: opts.type, start: startISO, end: endISO, minutes: opts.minutes || 0, correct: correct, answered: answered, total: ids.length };
-      S.runs.unshift(run); save(S);
-      beep(660, 0.25, 'triangle'); setTimeout(function () { beep(880, 0.3, 'triangle'); }, 180);
-      card.innerHTML = '<div class="kz-title" style="font-size:18px">Финиш</div><p class="kz-meta">начало: ' + fmt(startISO) + '<br>конец: ' + fmt(endISO) + '</p><p class="kz-q">Верно ' + correct + ' из ' + answered + ' отвеченных (' + ids.length + ' в очереди)</p><button class="kz-btn" id="kz-again">Ещё раз</button> <button class="kz-btn kz-blue" id="kz-journal">В журнал</button>';
-      card.querySelector('#kz-again').onclick = function () {
-        if (opts.type === 'sprint') { fetchBank(function (b) { body.innerHTML = ''; runner(body, shuffled(b.map(function (q) { return q.id; }), sprintSeed()), { type: 'sprint', minutes: opts.minutes, bank: b }); }); }
-        else if (opts.type === 'marathon') { openMarathon(true); }
-        else { body.innerHTML = ''; runner(body, ids, opts); }
-      };
-      card.querySelector('#kz-journal').onclick = openJournal;
-      if (opts.onFinish) { opts.onFinish(run); }
-    }
-    function render() {
-      if (pos >= ids.length) { finish(); return; }
-      var q = opts.bank.filter(function (x) { return x.id === ids[pos]; })[0];
-      if (!q) { pos++; render(); return; }
-      card.innerHTML = '<span class="kz-meta">' + (q.theme ? q.theme + ' · ' : '') + 'вопрос ' + (pos + 1) + ' / ' + ids.length + '</span><div class="kz-q"></div>';
-      card.querySelector('.kz-q').textContent = q.q;
-      if (q.image) { var im = document.createElement('img'); im.className = 'kz-img'; im.src = q.image; im.alt = 'Иллюстрация к вопросу'; im.onerror = function () { im.remove(); }; card.querySelector('.kz-q').insertAdjacentElement('afterend', im); }
-      q.opts.forEach(function (op, i) {
-        var b = document.createElement('button'); b.className = 'kz-opt'; b.textContent = typeof op === 'string' ? op : (op.text || op.t || '');
-        b.onclick = function () {
-          if (card.dataset.lock) { return; } card.dataset.lock = '1';
-          answered++;
-          var good = i === q.correct;
-          if (good) { correct++; b.classList.add('kz-good'); beep(880, 0.12, 'sine'); } else { b.classList.add('kz-bad'); beep(180, 0.2, 'sawtooth'); var gb = card.querySelectorAll('.kz-opt')[q.correct]; if (gb) { gb.classList.add('kz-good'); } }
-          if (opts.onAnswer) { opts.onAnswer(q.id, good); }
-          setTimeout(function () { delete card.dataset.lock; pos++; if (opts.onPos) { opts.onPos(pos); } render(); }, opts.type === 'sprint' ? 350 : 900);
-        };
-        card.appendChild(b);
-      });
-    }
-    render();
-    return { finish: finish };
-  }
-  function openSprint() {
-    var body = ov('Спринт');
-    body.innerHTML = '<div class="kz-card"><span class="kz-meta">Конкурс на скорость: успей ответить верно на как можно больше вопросов. Кнопка «Ответ» здесь не активна — как на экзамене.</span><div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><label class="kz-meta" for="kz-min">Время спринта</label><select class="kz-sel" id="kz-min"><option value="1">1 минута</option><option value="2">2 минуты</option><option value="3" selected>3 минуты</option><option value="4">4 минуты</option><option value="5">5 минут</option></select><button class="kz-btn" id="kz-go">Старт</button></div></div><div id="kz-run"></div>';
-    body.querySelector('#kz-go').onclick = function () {
-      var mins = parseInt(body.querySelector('#kz-min').value, 10);
-      body.querySelector('#kz-go').disabled = true;
-      beep(520, 0.15, 'triangle');
-      fetchBank(function (b) {
-        if (!b.length) { body.querySelector('#kz-run').innerHTML = '<div class="kz-card kz-meta">Банк вопросов не загрузился: проверь ' + bankPath(curCat()) + '</div>'; return; }
-        runner(body.querySelector('#kz-run'), shuffled(b.map(function (q) { return q.id; }), sprintSeed()), { type: 'sprint', minutes: mins, bank: b });
-      });
+  function el(id) { return document.getElementById(id); }
+  function buildQBlock() {
+    var root = document.createElement('div');
+    root.innerHTML =
+      '<div class="exam-hud" hidden><span class="exam-timer"></span><span class="exam-left"></span><button class="exam-end" type="button">Завершить</button></div>' +
+      '<article class="card kz-qcard">' +
+        '<div class="q-top"><span class="chip"></span><span class="question-progress" aria-hidden="true"></span></div>' +
+        '<h1 class="kz-qtext"></h1>' +
+        '<figure class="kz-imgwrap" hidden><img alt="Иллюстрация"><figcaption>Нажми, чтобы увеличить</figcaption></figure>' +
+        '<div class="kz-answers" role="list"></div>' +
+        '<div class="auto-bar"></div>' +
+      '</article>' +
+      '<div class="navbar"><button class="nav-btn kz-prev" type="button">← Назад</button><button class="nav-btn primary kz-next" type="button">Далее →</button></div>';
+    var e = {
+      root: root, hud: root.querySelector('.exam-hud'), timer: root.querySelector('.exam-timer'),
+      left: root.querySelector('.exam-left'), end: root.querySelector('.exam-end'),
+      chip: root.querySelector('.chip'), prog: root.querySelector('.question-progress'),
+      text: root.querySelector('.kz-qtext'), fig: root.querySelector('.kz-imgwrap'),
+      img: root.querySelector('.kz-imgwrap img'), answers: root.querySelector('.kz-answers'),
+      auto: root.querySelector('.auto-bar'), prev: root.querySelector('.kz-prev'), next: root.querySelector('.kz-next')
     };
+    e.fig.addEventListener('click', function () { if (!e.img.getAttribute('src')) { return; } el('lightboxImg').src = e.img.src; el('lightbox').hidden = false; });
+    return e;
   }
-  function examRuns() {
-    var out = [];
-    ['CD', 'AB'].forEach(function (cat) {
-      var h = []; try { h = JSON.parse(localStorage.getItem('ivetta.v3.exams:' + cat) || '[]'); } catch (e) {}
-      (h || []).forEach(function (r) {
-        if (!r || !r.at) { return; }
-        var secs = r.secs || 0, ok = r.ok || 0, bad = r.bad || 0;
-        out.push({ type: 'exam', cat: cat, pass: !!r.pass, start: new Date(r.at - secs * 1000).toISOString(), end: new Date(r.at).toISOString(), correct: ok, answered: ok + bad, total: ok + bad });
-      });
+  function byId(bank, id) { for (var i = 0; i < bank.length; i++) { if (bank[i].id === id) { return bank[i]; } } return null; }
+  function paintQ(e, bank, ids, idx, ledger, chipText, cat, onPick) {
+    var q = byId(bank, ids[idx]);
+    if (!q) { return null; }
+    e.chip.textContent = chipText;
+    var start = Math.floor(idx / 20) * 20;
+    e.prog.replaceChildren.apply(e.prog, ids.slice(start, start + 20).map(function (id, i) {
+      var d = document.createElement('i');
+      if (start + i === idx) { d.className = 'current'; } else if (ledger[id]) { d.className = 'answered'; }
+      return d;
+    }));
+    e.text.textContent = q.q;
+    var n = String(q.image || '').split('/').pop();
+    if (n && n.toLowerCase() !== 'no_image.jpg') {
+      e.fig.hidden = false;
+      e.img.onerror = function () { if (cat === 'AB' && !e.img.src.includes('/images_ab/')) { e.img.src = './images_ab/' + n; } else { e.fig.hidden = true; } };
+      e.img.src = './images/' + n;
+    } else { e.fig.hidden = true; e.img.onerror = null; e.img.removeAttribute('src'); }
+    var rec = ledger[q.id];
+    e.answers.innerHTML = '';
+    q.opts.forEach(function (a, i) {
+      var ok = i === q.correct;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'answer';
+      b.innerHTML = '<span class="num">' + (i + 1) + '</span><span></span>';
+      b.lastElementChild.textContent = typeof a === 'string' ? a : (a.text || '');
+      if (rec) { b.disabled = true; if (ok) { b.classList.add('correct'); } else if (i === rec.c) { b.classList.add('wrong'); } }
+      else { b.addEventListener('click', function () { onPick(i, ok, q); }); }
+      e.answers.appendChild(b);
     });
-    out.sort(function (a, b) { return a.end < b.end ? 1 : -1; });
-    return out;
+    e.prev.disabled = idx === 0;
+    e.next.disabled = idx === ids.length - 1;
+    e.auto.classList.remove('pending');
+    return q;
   }
-  function openJournal() {
-    var body = ov('Прогресс · журнал');
-    body.innerHTML = '<div class="kz-tabs"><button class="kz-tab kz-on" data-t="exam">Экзамен</button><button class="kz-tab" data-t="sprint">Спринт</button></div><div id="kz-list"></div>';
-    function paint(t) {
-      var list = body.querySelector('#kz-list');
-      var runs = t === 'exam' ? examRuns() : S.runs.filter(function (r) { return r.type === t; });
-      if (!runs.length) { list.innerHTML = '<div class="kz-card kz-meta">Прохождений пока нет. ' + (t === 'sprint' ? 'Запусти спринт — результат появится здесь с точными датами начала и конца.' : 'Пройди экзамен в основном разделе — результат запишется здесь.') + '</div>'; return; }
-      list.innerHTML = runs.map(function (r) { return '<div class="kz-row"><div><b>' + (r.type === 'sprint' ? 'Спринт ' + r.minutes + ' мин' : 'Экзамен ' + (r.cat || '') + (r.pass ? ' · сдан' : ' · не сдан')) + '</b><div class="kz-meta">начало: ' + fmt(r.start) + '<br>конец: ' + fmt(r.end) + '</div></div><div style="text-align:right"><b style="color:var(--kz-green)">' + r.correct + ' верно</b><div class="kz-meta">из ' + r.answered + ' отвеченных</div></div></div>'; }).join('');
+  function lockAnswers(e, q, choice) {
+    Array.prototype.forEach.call(e.answers.children, function (b, idx) {
+      b.disabled = true;
+      if (idx === q.correct) { b.classList.add('correct'); } else if (idx === choice) { b.classList.add('wrong'); }
+    });
+  }
+  function setMid(title, answeredText) {
+    el('appbarMid').hidden = false;
+    el('sectionTitle').textContent = title;
+    el('answeredChip').textContent = answeredText;
+    el('catChip').hidden = false;
+  }
+  var APP_VIEWS = ['home', 'quiz', 'progress', 'info', 'done', 'empty', 'examResult'];
+  var sprintSec = document.createElement('section'); sprintSec.id = 'kzSprintView'; sprintSec.hidden = true;
+  var marathonSec = document.createElement('section'); marathonSec.id = 'kzMarathonView'; marathonSec.hidden = true;
+  el('stage').appendChild(sprintSec); el('stage').appendChild(marathonSec);
+  function showKz(name) {
+    APP_VIEWS.forEach(function (x) { var v = el(x + 'View'); if (v) { v.hidden = true; } });
+    sprintSec.hidden = name !== 'kzSprint';
+    marathonSec.hidden = name !== 'kzMarathon';
+    document.body.dataset.view = name;
+    window.scrollTo(0, 0);
+  }
+  var lastAppView = 'home';
+  var bootResuming = !!(S.marathon.mode && S.marathon.order.length);
+  var bootResumeReady = false, bootAppShown = false;
+  function bootTryShow() {
+    if (bootResuming && bootResumeReady && bootAppShown) { showKz('kzMarathon'); bootResuming = false; }
+  }
+  var appShow = window.show;
+  window.show = function (v) {
+    appShow(v);
+    lastAppView = v;
+    sprintSec.hidden = true; marathonSec.hidden = true;
+    el('catChip').hidden = v !== 'quiz';
+    bootAppShown = true; bootTryShow();
+  };
+  var appOpenSheet = window.openSheet;
+  window.openSheet = function (id) { appOpenSheet(id); if (id === 'menuSheet') { updateBadge(); } };
+  document.addEventListener('pointerdown', function () { bootResuming = false; }, { once: true });
+  var col = document.createElement('div'); col.className = 'kz-switch-col';
+  var answerSwitch = el('answerSwitch');
+  answerSwitch.insertAdjacentElement('beforebegin', col);
+  col.appendChild(answerSwitch);
+  var shuffleLabel = document.createElement('label'); shuffleLabel.className = 'switch'; shuffleLabel.title = 'Случайный порядок вопросов марафона';
+  shuffleLabel.innerHTML = '<input type="checkbox" id="kzShuffle"><span class="track"><span class="knob"></span></span><span class="switch-label">Перемешать</span>';
+  col.appendChild(shuffleLabel);
+  var shuffleInput = el('kzShuffle');
+  col.appendChild(el('catChip'));
+  el('catChip').hidden = true;
+  function syncTg() { shuffleInput.checked = !!S.marathon.mode; }
+  var SP = { active: false, bank: null, ids: [], idx: 0, ledger: {}, correct: 0, answered: 0, minutes: 3, tEnd: 0, tIv: 0, startISO: '', cat: 'CD' };
+  var sprintQ = buildQBlock();
+  sprintSec.innerHTML =
+    '<div class="cat-switch kz-seg" role="tablist"><button type="button" class="active" data-kztab="train">Тренировка</button><button type="button" data-kztab="journal">Журнал</button></div>' +
+    '<div id="kzTrain">' +
+      '<div class="card screen-card" id="kzSetup">' +
+        '<div class="screen-head"><h2>⚡ Спринт</h2><span class="chip">без подсказок</span></div>' +
+        '<p class="info-lead">Конкурс на скорость: успей ответить верно на как можно больше вопросов. Кнопка «Ответ» здесь не работает — как на экзамене.</p>' +
+        '<div class="kz-setup-row"><span class="kz-setup-label">Время спринта</span><div class="range-toggle" id="kzMins">' +
+          '<button type="button" class="range-btn" data-min="1">1 мин</button><button type="button" class="range-btn" data-min="2">2 мин</button><button type="button" class="range-btn active" data-min="3">3 мин</button><button type="button" class="range-btn" data-min="4">4 мин</button><button type="button" class="range-btn" data-min="5">5 мин</button>' +
+        '</div></div>' +
+        '<button type="button" class="nav-btn primary big kz-start" id="kzStart">Старт</button>' +
+      '</div>' +
+      '<div id="kzRun" hidden></div>' +
+      '<div class="card done-card" id="kzDone" hidden><div class="done-badge">⚡</div><h2>Спринт завершён!</h2><p id="kzDoneStats"></p>' +
+        '<div class="done-actions"><button type="button" class="nav-btn primary" id="kzAgain">↺ Ещё раз</button><button type="button" class="nav-btn" id="kzToJournal">Журнал</button><button type="button" class="nav-btn ghost" id="kzMenu">Меню</button></div>' +
+      '</div>' +
+    '</div>' +
+    '<div id="kJournal" hidden><div class="card screen-card"><div class="screen-head"><h2>📓 Журнал спринтов</h2></div><div class="kz-jlist" id="kJList"></div></div></div>';
+  el('kzRun').appendChild(sprintQ.root);
+  var marathonQ = buildQBlock();
+  marathonSec.appendChild(marathonQ.root);
+  var mDone = document.createElement('div'); mDone.className = 'card done-card'; mDone.hidden = true;
+  mDone.innerHTML = '<div class="done-badge">🔀</div><h2>Марафон пройден!</h2><p id="kzMDoneStats"></p><div class="done-actions"><button type="button" class="nav-btn primary" id="kzMAgain">↺ Ещё раз</button><button type="button" class="nav-btn ghost" id="kzMMenu">Меню</button></div>';
+  marathonSec.appendChild(mDone);
+  function sprintRuns() { return S.runs.filter(function (r) { return r.type === 'sprint'; }); }
+  function updateBadge() {
+    var b = el('kzBadgeSprint'); if (!b) { return; }
+    var runs = sprintRuns();
+    if (!runs.length) { b.textContent = ''; return; }
+    var best = Math.max.apply(null, runs.map(function (r) { return r.correct || 0; }));
+    b.textContent = '⚡ ' + best + ' верно';
+  }
+  function paintJournal() {
+    var list = el('kJList'); var runs = sprintRuns();
+    if (!runs.length) { list.innerHTML = '<p class="kz-empty">Пока нет заходов — начни первый спринт</p>'; return; }
+    list.innerHTML = runs.map(function (r) {
+      return '<div class="pg-exam-row"><span>' + fmtWhen(r.start) + '</span><span class="ok">' + r.correct + ' верно</span><span>из ' + r.answered + '</span><span>' + fmtDur(r.secs || r.minutes * 60) + '</span></div>';
+    }).join('');
+  }
+  function setTab(t) {
+    sprintSec.querySelectorAll('[data-kztab]').forEach(function (b) { b.classList.toggle('active', b.dataset.kztab === t); });
+    el('kzTrain').hidden = t !== 'train';
+    el('kJournal').hidden = t !== 'journal';
+    if (t === 'journal') { paintJournal(); }
+  }
+  sprintSec.querySelectorAll('[data-kztab]').forEach(function (b) { b.addEventListener('click', function () { sndTap(); setTab(b.dataset.kztab); }); });
+  el('kzMins').querySelectorAll('.range-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      sndTap(); SP.minutes = parseInt(b.dataset.min, 10);
+      el('kzMins').querySelectorAll('.range-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+    });
+  });
+  function sprintHud() {
+    var left = Math.max(0, SP.tEnd - Date.now());
+    sprintQ.timer.textContent = fmtDur(Math.ceil(left / 1000));
+    sprintQ.timer.classList.toggle('low', left < 15000);
+    sprintQ.timer.classList.toggle('critical', left < 15000);
+    sprintQ.left.textContent = 'верно ' + SP.correct + ' · отвечено ' + SP.answered;
+    if (left <= 0) { finishSprint('Время вышло'); }
+  }
+  function sprintMid() {
+    if (document.body.dataset.view !== 'kzSprint') { return; }
+    setMid('Спринт · вопрос ' + (SP.idx + 1) + ' / ' + SP.ids.length, 'Отвечено ' + SP.answered + ' / ' + SP.ids.length);
+  }
+  function sprintPaint() {
+    paintQ(sprintQ, SP.bank, SP.ids, SP.idx, SP.ledger, 'Спринт · ' + SP.cat, SP.cat, function (i, ok, q) {
+      if (SP.ledger[q.id] || !SP.active) { return; }
+      SP.ledger[q.id] = { c: i, ok: ok };
+      SP.answered++; if (ok) { SP.correct++; sndOk(); } else { sndBad(); }
+      lockAnswers(sprintQ, q, i);
+      sprintQ.auto.style.animationDuration = '.35s';
+      sprintQ.auto.classList.add('pending');
+      sprintHud(); sprintMid();
+      setTimeout(function () {
+        if (!SP.active) { return; }
+        if (SP.idx >= SP.ids.length - 1) { finishSprint('Все вопросы пройдены'); return; }
+        SP.idx++; sprintPaint(); sprintMid();
+      }, 350);
+    });
+    sprintMid();
+  }
+  function startSprint() {
+    fetchBank(function (b) {
+      if (!b.length) { el('kzSetup').querySelector('.info-lead').textContent = 'Банк вопросов не загрузился: проверь ' + bankPath(curCat()) + '.'; return; }
+      SP.cat = curCat(); SP.bank = b;
+      SP.ids = shuffled(b.map(function (q) { return q.id; }), sprintSeed());
+      SP.idx = 0; SP.ledger = {}; SP.correct = 0; SP.answered = 0;
+      SP.startISO = new Date().toISOString();
+      SP.tEnd = Date.now() + SP.minutes * 60000;
+      SP.active = true;
+      el('kzSetup').hidden = true; el('kzDone').hidden = true; el('kzRun').hidden = false;
+      sprintQ.hud.hidden = false;
+      showKz('kzSprint'); setTab('train');
+      sprintPaint(); sprintHud();
+      clearInterval(SP.tIv); SP.tIv = setInterval(sprintHud, 250);
+      sndTap();
+    });
+  }
+  function finishSprint(reason) {
+    if (!SP.active) { return; }
+    SP.active = false; clearInterval(SP.tIv);
+    var endISO = new Date().toISOString();
+    var secs = Math.round((Date.now() - new Date(SP.startISO).getTime()) / 1000);
+    S.runs.unshift({ type: 'sprint', start: SP.startISO, end: endISO, minutes: SP.minutes, secs: secs, correct: SP.correct, answered: SP.answered, total: SP.ids.length });
+    save(S); updateBadge();
+    el('kzRun').hidden = true; sprintQ.hud.hidden = true;
+    el('kzDone').hidden = false;
+    el('kzDoneStats').textContent = reason + ' · Верно: ' + SP.correct + ' · Отвечено: ' + SP.answered + ' · Время: ' + fmtDur(secs);
+    if (document.body.dataset.view === 'kzSprint') { setMid('Спринт · финиш', 'Отвечено ' + SP.answered + ' / ' + SP.ids.length); }
+    sndWin();
+  }
+  el('kzStart').addEventListener('click', startSprint);
+  sprintQ.end.addEventListener('click', function () { finishSprint('Досрочное завершение'); });
+  el('kzAgain').addEventListener('click', startSprint);
+  el('kzToJournal').addEventListener('click', function () { sndTap(); setTab('journal'); });
+  el('kzMenu').addEventListener('click', function () { openSheet('menuSheet'); });
+  sprintQ.prev.addEventListener('click', function () { if (SP.idx > 0) { SP.idx--; sprintPaint(); } });
+  sprintQ.next.addEventListener('click', function () { if (SP.idx < SP.ids.length - 1) { SP.idx++; sprintPaint(); } });
+  function openSprintScreen() {
+    showKz('kzSprint');
+    if (SP.active) { setTab('train'); el('kzSetup').hidden = true; el('kzDone').hidden = true; el('kzRun').hidden = false; sprintQ.hud.hidden = false; sprintPaint(); sprintHud(); }
+    else {
+      setTab('train'); el('kzRun').hidden = true; sprintQ.hud.hidden = true;
+      var showDone = !el('kzDone').hidden && sprintRuns().length > 0;
+      el('kzDone').hidden = !showDone; el('kzSetup').hidden = showDone;
     }
-    paint('exam');
-    body.querySelectorAll('.kz-tab').forEach(function (tb) { tb.onclick = function () { body.querySelectorAll('.kz-tab').forEach(function (x) { x.classList.remove('kz-on'); }); tb.classList.add('kz-on'); paint(tb.dataset.t); }; });
+    setMid('Спринт', 'Заходов: ' + sprintRuns().length);
   }
-  var tg = null;
-  function syncTg() { if (!tg) { return; } var on = S.marathon.mode; tg.classList.toggle('kz-on', on); tg.textContent = on ? 'Перемешать: вкл (порядок случайный)' : 'Перемешать: выкл'; }
-  function isMarathonOpen() { var o = document.querySelector('.kz-ov'); return !!(o && o.querySelector('#kz-mrun')); }
-  function stopMarathon() { S.marathon.mode = false; S.marathon.order = []; S.marathon.pos = 0; save(S); closeOv(); syncTg(); beep(400, 0.12, 'triangle'); }
-  function openMarathon(fresh) {
+  var M = { bank: null, ids: [], idx: 0, startISO: '' };
+  function marathonMid() {
+    if (document.body.dataset.view !== 'kzMarathon') { return; }
+    var done = Object.keys(S.marathon.ledger).length;
+    setMid('Марафон · перемешано · ' + (M.idx + 1) + ' / ' + M.ids.length, 'Отвечено ' + done + ' / ' + M.ids.length);
+  }
+  function marathonPaint() {
+    paintQ(marathonQ, M.bank, M.ids, M.idx, S.marathon.ledger, 'Марафон · ' + S.marathon.cat, S.marathon.cat, function (i, ok, q) {
+      if (S.marathon.ledger[q.id]) { return; }
+      S.marathon.ledger[q.id] = { c: i, ok: ok };
+      S.answered[q.id] = true; save(S);
+      if (ok) { sndOk(); } else { sndBad(); }
+      lockAnswers(marathonQ, q, i);
+      marathonQ.auto.classList.add('pending');
+      marathonMid();
+      setTimeout(function () {
+        if (!S.marathon.mode) { return; }
+        if (M.idx >= M.ids.length - 1) { finishMarathon(); return; }
+        M.idx++; S.marathon.pos = M.idx; save(S); marathonPaint();
+      }, 900);
+    });
+    marathonMid();
+  }
+  function openMarathonRun(fresh) {
     var cat = fresh ? curCat() : (S.marathon.cat || curCat());
     fetchBank(function (b) {
-      if (!b.length) { var eb = ov('Марафон'); eb.innerHTML = '<div class="kz-card kz-meta">Банк вопросов не загрузился: проверь ' + bankPath(cat) + '</div>'; return; }
+      if (!b.length) { shuffleInput.checked = false; S.marathon.mode = false; save(S); window.show('quiz'); return; }
       if (fresh) {
         S.marathon.cat = cat;
         S.marathon.seed = newSeed();
         var ids = b.map(function (q) { return q.id; }).filter(function (id) { return !S.answered[id]; });
+        if (!ids.length) {
+          S.marathon.mode = false; save(S); syncTg(); bootResuming = false;
+          if (window.toast) { toast('Все вопросы уже отвечены — марафону нечего перемешивать'); }
+          window.show(lastAppView);
+          return;
+        }
         S.marathon.order = shuffled(ids, S.marathon.seed);
-        S.marathon.pos = 0;
+        S.marathon.pos = 0; S.marathon.ledger = {};
         S.marathon.mode = true; save(S);
+        M.startISO = new Date().toISOString();
       }
-      var body = ov('Марафон · перемешано');
-      var info = document.createElement('div'); info.className = 'kz-card';
-      info.innerHTML = '<span class="kz-meta">категория ' + cat + ' · случайный порядок · seed ' + S.marathon.seed + ' · продолжение с вопроса ' + ((S.marathon.pos || 0) + 1) + ' из ' + S.marathon.order.length + '. Закрыть = пауза, порядок сохранится.</span><div style="margin-top:10px"><button class="kz-btn kz-warn" id="kz-moff">Выключить перемешивание</button></div>';
-      body.appendChild(info);
-      var run = document.createElement('div'); run.id = 'kz-mrun'; body.appendChild(run);
-      info.querySelector('#kz-moff').onclick = stopMarathon;
-      runner(run, S.marathon.order, {
-        type: 'marathon', bank: b, pos: S.marathon.pos || 0,
-        onAnswer: function (id) { S.answered[id] = true; save(S); },
-        onPos: function (p) { S.marathon.pos = p; save(S); },
-        onFinish: function () { S.marathon.mode = false; S.marathon.order = []; S.marathon.pos = 0; save(S); syncTg(); }
-      });
+      M.bank = b; M.ids = S.marathon.order;
+      M.idx = Math.min(S.marathon.pos || 0, Math.max(0, M.ids.length - 1));
+      if (!M.startISO) { M.startISO = new Date().toISOString(); }
+      mDone.hidden = true; marathonQ.root.hidden = false;
+      showKz('kzMarathon');
+      marathonPaint();
       syncTg();
-      beep(700, 0.12, 'triangle');
+      bootResumeReady = true; bootTryShow();
+      sndTap();
     }, cat);
   }
-  function mountToggle() {
-    if (tg && tg.isConnected) { return; }
-    var row = document.querySelector('.answered-row');
-    if (!row) { return; }
-    tg = document.createElement('button'); tg.type = 'button'; tg.className = 'kz-toggle';
-    tg.style.margin = '0 0 0 8px'; tg.style.padding = '7px 10px'; tg.style.fontSize = '11px';
-    row.appendChild(tg);
-    tg.onclick = function () {
-      if (!S.marathon.mode) { openMarathon(true); }
-      else if (isMarathonOpen()) { stopMarathon(); }
-      else { openMarathon(false); }
-    };
+  function finishMarathon() {
+    var done = Object.keys(S.marathon.ledger).length;
+    var ok = Object.keys(S.marathon.ledger).filter(function (id) { return S.marathon.ledger[id].ok; }).length;
+    S.runs.unshift({ type: 'marathon', start: M.startISO, end: new Date().toISOString(), minutes: 0, correct: ok, answered: done, total: M.ids.length });
+    S.marathon.mode = false; S.marathon.order = []; S.marathon.pos = 0; S.marathon.ledger = {}; save(S);
     syncTg();
+    marathonQ.root.hidden = true; mDone.hidden = false;
+    el('kzMDoneStats').textContent = 'Верно: ' + ok + ' · Отвечено: ' + done + ' · Порядок: случайный';
+    if (document.body.dataset.view === 'kzMarathon') { setMid('Марафон · финиш', 'Отвечено ' + done + ' / ' + M.ids.length); }
+    sndWin();
   }
-  var bar = document.createElement('div'); bar.className = 'kz-chipbar';
-  bar.innerHTML = '<button class="kz-chip" id="kz-sprint">Спринт</button><button class="kz-chip" id="kz-journal">Журнал</button>';
-  document.body.appendChild(bar);
-  bar.querySelector('#kz-sprint').onclick = openSprint;
-  bar.querySelector('#kz-journal').onclick = openJournal;
-  function tryMount() { mountToggle(); }
-  function boot() {
-    tryMount();
-    if (S.marathon.mode && S.marathon.order.length) { openMarathon(false); }
+  function stopMarathon() {
+    S.marathon.mode = false; S.marathon.order = []; S.marathon.pos = 0; S.marathon.ledger = {}; save(S);
+    syncTg();
+    window.show(lastAppView === 'kzSprint' || lastAppView === 'kzMarathon' ? 'home' : lastAppView);
+    sndTap();
   }
-  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', boot); } else { boot(); }
-  setTimeout(tryMount, 1500); setTimeout(tryMount, 4000);
-  new MutationObserver(function () { tryMount(); }).observe(document.body, { attributes: true, attributeFilter: ['data-view'] });
+  shuffleInput.addEventListener('change', function () {
+    if (shuffleInput.checked) { openMarathonRun(!S.marathon.mode || !S.marathon.order.length); }
+    else { stopMarathon(); }
+  });
+  marathonQ.prev.addEventListener('click', function () { if (M.idx > 0) { M.idx--; S.marathon.pos = M.idx; save(S); marathonPaint(); } });
+  marathonQ.next.addEventListener('click', function () { if (M.idx < M.ids.length - 1) { M.idx++; S.marathon.pos = M.idx; save(S); marathonPaint(); } });
+  el('kzMAgain').addEventListener('click', function () { openMarathonRun(true); });
+  el('kzMMenu').addEventListener('click', function () { openSheet('menuSheet'); });
+  document.addEventListener('keydown', function (e) {
+    var v = document.body.dataset.view;
+    if (v !== 'kzSprint' && v !== 'kzMarathon') { return; }
+    if (!el('scrim').hidden || !el('lightbox').hidden) { return; }
+    var v2 = v === 'kzSprint' ? sprintQ : marathonQ;
+    var nav = v === 'kzSprint' ? (SP.active ? SP : null) : (S.marathon.mode ? M : null);
+    if (!nav) { return; }
+    if (e.key === 'ArrowRight') { v2.next.click(); } else if (e.key === 'ArrowLeft') { v2.prev.click(); }
+    else if (/^[1-9]$/.test(e.key)) { var b = v2.answers.children[+e.key - 1]; if (b && !b.disabled) { b.click(); } }
+  });
+  document.addEventListener('DOMContentLoaded', function () {
+    var mistakes = document.querySelector('.menu-item[data-nav="mistakes"]');
+    if (mistakes && !el('kzBadgeSprint')) {
+      var item = document.createElement('button'); item.type = 'button'; item.className = 'menu-item';
+      item.innerHTML = '<span class="mi-ic">⚡</span><span class="mi-body"><b>Спринт</b><small>быстрые заходы на время</small></span><span class="mi-badge" id="kzBadgeSprint"></span>';
+      mistakes.insertAdjacentElement('afterend', item);
+      item.addEventListener('click', function () { sndTap(); closeSheets(); openSprintScreen(); });
+    }
+    updateBadge();
+    syncTg();
+    if (S.marathon.mode && S.marathon.order.length) { openMarathonRun(false); }
+    else if (S.marathon.mode) { S.marathon.mode = false; save(S); syncTg(); }
+  });
+  syncTg();
 })();
