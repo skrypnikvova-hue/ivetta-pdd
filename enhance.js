@@ -38,15 +38,12 @@
     'body{--bar-h:140px}' +
     'body[data-view="home"]{--bar-h:140px}' +
     'body[data-view="home"] .appbar{--bar-h:140px}' +
-    'body[data-view="quiz"],body[data-view="kzSprint"]{--bar-h:210px}' +
-    'body[data-view="kzSprint"] #stage{padding-top:2px;padding-bottom:calc(94px + env(safe-area-inset-bottom))}' +
-    'body[data-view="kzSprint"] .bg{display:none}' +
+    'body[data-view="quiz"],body[data-view="kzSprint"],body[data-view="kzExamStart"]{--bar-h:210px}' +
+    'body[data-view="kzSprint"] #stage,body[data-view="kzExamStart"] #stage{padding-top:2px;padding-bottom:calc(94px + env(safe-area-inset-bottom))}' +
+    'body[data-view="kzSprint"] .bg,body[data-view="kzExamStart"] .bg{display:none}' +
     '.kz-switch-col{display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:stretch}' +
     '.kz-switch-col .switch{width:100%;justify-content:space-between}' +
     '.kz-switch-col #catChip{align-self:flex-end;margin-top:2px}' +
-    '.kz-shuffle-row{display:none;justify-content:flex-end;margin:0 0 12px}' +
-    '.kz-shuffle-row .switch{min-height:44px;padding:6px 12px 6px 14px;border:1px solid var(--line);border-radius:40px;background:var(--surface-2)}' +
-    '.kz-shuffle-row .switch-label{display:inline;order:-1;font-size:13px;color:var(--text)}' +
     '.kz-qcard{padding:16px;box-shadow:none;animation:none}' +
     '.kz-qtext{font-size:18px;line-height:1.32;margin-bottom:12px;font-weight:750;letter-spacing:-.2px}' +
     '.kz-imgwrap{margin:0 0 12px;border-radius:var(--r-md);overflow:hidden;border:0;background:var(--surface);cursor:zoom-in;position:relative}' +
@@ -138,11 +135,22 @@
   var APP_VIEWS = ['home', 'quiz', 'progress', 'info', 'done', 'empty', 'examResult'];
   var sprintSec = document.createElement('section'); sprintSec.id = 'kzSprintView'; sprintSec.hidden = true;
   el('stage').appendChild(sprintSec);
+  var examStartSec = document.createElement('section'); examStartSec.id = 'kzExamStartView'; examStartSec.hidden = true;
+  el('stage').appendChild(examStartSec);
+  examStartSec.innerHTML =
+    '<div class="card screen-card">' +
+      '<div class="screen-head"><h2>🎯 Экзамен</h2><span class="chip">БЕЗ ПОДСКАЗОК</span></div>' +
+      '<p class="info-lead">20 вопросов · 20 минут · допускается 2 ошибки — как на настоящем экзамене. Кнопка «Ответ» здесь не работает.</p>' +
+      '<button class="nav-btn primary big kz-start" id="kzExamStartBtn">Старт</button>' +
+      '<button class="nav-btn ghost big" id="kzExamRestartBtn" hidden>Начать заново</button>' +
+    '</div>';
   function showKz(name) {
     APP_VIEWS.forEach(function (x) { var v = el(x + 'View'); if (v) { v.hidden = true; } });
     sprintSec.hidden = name !== 'kzSprint';
+    examStartSec.hidden = name !== 'kzExamStart';
     document.body.dataset.view = name;
     window.scrollTo(0, 0);
+    syncShuffle();
   }
   var lastAppView = 'home';
   var appShow = window.show;
@@ -150,6 +158,7 @@
     appShow(v);
     lastAppView = v;
     sprintSec.hidden = true;
+    examStartSec.hidden = true;
     el('catChip').hidden = v !== 'quiz';
     el('answeredChip').hidden = false;
     syncShuffle();
@@ -160,17 +169,16 @@
   var answerSwitch = el('answerSwitch');
   answerSwitch.insertAdjacentElement('beforebegin', col);
   col.appendChild(answerSwitch);
+  var shuffleLabel = document.createElement('label'); shuffleLabel.className = 'switch'; shuffleLabel.title = 'Случайный порядок вопросов марафона';
+  shuffleLabel.innerHTML = '<input type="checkbox" id="kzShuffle"><span class="track"><span class="knob"></span></span><span class="switch-label">Перемешать</span>';
+  col.appendChild(shuffleLabel);
   col.appendChild(el('catChip'));
   el('catChip').hidden = true;
-  // «Перемешать» — только на экране марафона (core-режим 'all')
-  var shuffleRow = document.createElement('div'); shuffleRow.className = 'kz-shuffle-row';
-  shuffleRow.innerHTML = '<label class="switch" id="kzShuffleLabel"><input type="checkbox" id="kzShuffle"><span class="track"><span class="knob"></span></span><span class="switch-label">Перемешать</span></label>';
-  el('card').insertAdjacentElement('beforebegin', shuffleRow);
   var shuffleInput = el('kzShuffle');
   function syncShuffle() {
     var api = window.__kzMarathon;
     var inMarathon = api && api.isAllMode() && document.body.dataset.view === 'quiz';
-    shuffleRow.style.display = inMarathon ? 'flex' : 'none';
+    shuffleLabel.style.display = inMarathon ? '' : 'none';
     if (api) { shuffleInput.checked = api.isOn(); }
   }
   shuffleInput.addEventListener('change', function () {
@@ -179,11 +187,14 @@
     api.toggle(shuffleInput.checked);
     syncShuffle();
   });
-  // «Ответ» в спринте — как на экзамене: подсветка отключена, тумблер заблокирован
+  // «Ответ» в спринте и на стартовом экране экзамена — как на экзамене: подсветка отключена, тумблер заблокирован
   answerSwitch.addEventListener('click', function (e) {
     if (document.body.dataset.view === 'kzSprint') {
       e.preventDefault();
       if (window.toast) { toast('В спринте подсказки отключены'); }
+    } else if (document.body.dataset.view === 'kzExamStart') {
+      e.preventDefault();
+      if (window.toast) { toast('На экзамене подсказки отключены'); }
     }
   }, true);
   var SP = { active: false, bank: null, ids: [], idx: 0, ledger: {}, correct: 0, answered: 0, minutes: 3, tEnd: 0, tIv: 0, startISO: '', cat: 'CD' };
@@ -306,6 +317,27 @@
       setMid('Спринт', 'Заходов: ' + sprintRuns().length);
     }
   }
+  function openExamStart() {
+    closeSheets();
+    showKz('kzExamStart');
+    var api = window.__kzExam;
+    var active = api && api.hasActive();
+    el('kzExamStartBtn').textContent = active ? 'Продолжить' : 'Старт';
+    el('kzExamRestartBtn').hidden = !active;
+    setMid('Экзамен', '', true);
+    sndTap();
+  }
+  el('kzExamStartBtn').addEventListener('click', function () {
+    var api = window.__kzExam;
+    if (!api) { return; }
+    api.begin(!api.hasActive());
+  });
+  el('kzExamRestartBtn').addEventListener('click', function () {
+    var api = window.__kzExam;
+    if (!api) { return; }
+    api.begin(true);
+  });
+  if (window.__kzExam) { window.__kzExam.openStart = openExamStart; }
   document.addEventListener('keydown', function (e) {
     if (document.body.dataset.view !== 'kzSprint') { return; }
     if (!el('scrim').hidden || !el('lightbox').hidden) { return; }

@@ -23,6 +23,8 @@ const topicsManifest = () => state.cat === 'CD' ? './topics.json' : './ab/topics
 const topicsDir = () => state.cat === 'CD' ? './topics/' : './ab/topics/';
 const maxTicket = () => allQuestions.reduce((m, q) => Math.max(m, q.ticket || 1), 1);
 const ctxKey = (m = state.mode, t = state.ticket, tp = state.topic) => m === 'ticket' ? 'ticket:' + t : m === 'topic' ? 'topic:' + tp : m;
+const marathActive = () => state.mode === 'all' && !!shuffleOrder && shuffleOrder.length > 0;
+const posKey = () => marathActive() ? 'marathShufflePos' : k('p:' + ctxKey());
 const titleOf = () => state.mode === 'exam' ? 'Экзамен' : state.mode === 'ticket' ? 'Билет ' + state.ticket : state.mode === 'topic' ? state.topic : state.mode === 'mistakes' ? 'Мои ошибки' : state.mode === 'review' ? 'Повторение' : 'Марафон';
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 function migrateLegacy() {
@@ -61,7 +63,7 @@ function streak(d) {
 function getHistory() { try { return JSON.parse(store.get(historyKey()) || '[]'); } catch (e) { return []; } }
 function saveExam() { store.set(examKey(), state.exam ? JSON.stringify(state.exam) : 'null'); }
 function save() {
-  store.set(k('p:' + ctxKey()), String(state.index));
+  store.set(posKey(), String(state.index));
   store.set(k('last'), JSON.stringify({ mode: state.mode, ticket: state.ticket, topic: state.topic }));
   store.set('prefs', JSON.stringify({ showAnswer: state.showAnswer, auto: state.auto, sound: state.sound }));
   store.set(k('mistakes'), JSON.stringify([...state.mistakes]));
@@ -80,14 +82,14 @@ function load() {
     state.mastered = new Set(JSON.parse(store.get(k('mastered')) || '[]'));
     shuffleOrder = JSON.parse(store.get('marathShuffle') || 'null');
   } catch (e) {}
-  state.index = parseInt(store.get(k('p:' + ctxKey())) || '0', 10) || 0;
+  state.index = parseInt(store.get(posKey()) || '0', 10) || 0;
   if (!entitled()) state.showAnswer = false;
   state.exam = null;
   try {
     const ex = JSON.parse(store.get(examKey()) || 'null');
     if (ex && Array.isArray(ex.ids) && ex.ids.length && ex.deadline > Date.now()) { state.exam = ex; state.mode = 'exam'; state.index = ex.i || 0; }
   } catch (e) {}
-  if (!state.exam && state.mode === 'exam') { state.mode = 'all'; state.index = parseInt(store.get(k('p:all')) || '0', 10) || 0; }
+  if (!state.exam && state.mode === 'exam') { shuffleOrder = null; store.set('marathShuffle', 'null'); state.mode = 'all'; state.index = parseInt(store.get(k('p:all')) || '0', 10) || 0; }
 }
 let actx = null;
 function ac() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (actx && actx.state === 'suspended') actx.resume(); return actx; }
@@ -181,7 +183,7 @@ function setContext(mode, ticket, topic) {
   if (mode === 'review') { state.ledger = {}; store.set(k('ans:review'), '{}'); }
   if (ticket !== undefined) state.ticket = ticket;
   if (topic !== undefined) state.topic = topic;
-  state.index = parseInt(store.get(k('p:' + ctxKey())) || '0', 10) || 0;
+  state.index = parseInt(store.get(posKey()) || '0', 10) || 0;
   state.session = { ok: 0, bad: 0 }; save(); closeSheets(); show('quiz'); rebuild();
 }
 async function setCategory(cat) {
@@ -226,6 +228,7 @@ function finishExam(pass, reason) {
   store.set(historyKey(), JSON.stringify(hist));
   const wrongIds = ex.wrong.slice();
   state.exam = null; saveExam(); answeredIndex = -1;
+  shuffleOrder = null; store.set('marathShuffle', 'null');
   state.mode = 'all'; state.index = parseInt(store.get(k('p:all')) || '0', 10) || 0; save();
   $('exBadge').textContent = pass ? '🏆' : '💥';
   $('exTitle').textContent = pass ? 'Экзамен сдан!' : 'Экзамен не сдан';
@@ -509,6 +512,8 @@ window.__kzMarathon = {
   isAllMode: function () { return state.mode === 'all'; },
   toggle: function (on) {
     if (on) {
+      // Запомнить позицию последовательного пути, чтобы выключение вернуло её же.
+      store.set(k('p:' + ctxKey()), String(state.index));
       const n = allQuestions.length;
       const ids = allQuestions.map(function (_, i) { return i; });
       for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
@@ -516,14 +521,19 @@ window.__kzMarathon = {
       store.set('marathShuffle', JSON.stringify(ids));
       state.index = 0;
     } else {
-      const cur = current[state.index];
+      // Запомнить позицию перемешанного пути и вернуть сохранённую позицию последовательного.
+      store.set('marathShufflePos', String(state.index));
       shuffleOrder = null;
       store.set('marathShuffle', 'null');
-      if (cur) { const idx = allQuestions.findIndex(function (q) { return q.id === cur.id; }); state.index = idx >= 0 ? idx : 0; }
+      state.index = parseInt(store.get(k('p:' + ctxKey())) || '0', 10) || 0;
     }
     save();
     rebuild();
   }
+};
+window.__kzExam = {
+  hasActive: function () { return !!state.exam && state.exam.deadline > Date.now(); },
+  begin: function (fresh) { startExam(!fresh); }
 };
 document.addEventListener('DOMContentLoaded', () => {
   let deferredPrompt = null;
@@ -548,7 +558,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('catChip').addEventListener('click', () => { sfx.tap(); openSheet('catSheet'); });
   $('homeMenuBtn').addEventListener('click', () => openSheet('menuSheet'));
   $('homeContinueBtn').addEventListener('click', () => { show('quiz'); rebuild(); });
-  $('homeExamBtn').addEventListener('click', () => startExam(!!state.exam));
+  $('homeExamBtn').addEventListener('click', () => { const kz = window.__kzExam; if (kz && kz.openStart) kz.openStart(); else startExam(!!state.exam); });
   $('examEnd').addEventListener('click', () => { if (!state.exam) return; toast('Завершить досрочно? Неотвеченные вопросы считаются ошибками', 'Завершить', () => { const ex = state.exam; const answeredCount = ex.i + (answeredIndex === ex.i ? 1 : 0); for (let i = answeredCount; i < ex.ids.length; i++) ex.wrong.push(ex.ids[i]); finishExam(ex.wrong.length <= EXAM_MAX_WRONG, 'Досрочное завершение'); }); });
   $('exAgain').addEventListener('click', () => startExam(false));
   $('exMenu').addEventListener('click', () => openSheet('menuSheet'));
@@ -561,7 +571,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (n === 'ticket') openSheet('ticketSheet');
     else if (n === 'topic') openSheet('topicSheet');
     else if (n === 'cat') openSheet('catSheet');
-    else if (n === 'exam') startExam(!!state.exam);
+    else if (n === 'exam') { const kz = window.__kzExam; if (kz && kz.openStart) kz.openStart(); else startExam(!!state.exam); }
     else if (n === 'home' || n === 'progress' || n === 'info') { closeSheets(); show(n); }
     else setContext(n);
   }));
