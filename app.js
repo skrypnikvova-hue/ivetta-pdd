@@ -13,6 +13,7 @@ const store = {
 };
 const state = { cat: 'CD', mode: 'all', ticket: 1, topic: '', index: 0, showAnswer: false, auto: true, sound: true, mistakes: new Set(), done: new Set(), mastered: new Set(), session: { ok: 0, bad: 0 }, exam: null, ledger: {} };
 let allQuestions = [], topics = [], current = [], explainMap = new Map(), bankError = false;
+let shuffleOrder = null; // permutation of indices 0..N-1 for the 'all' (marathon) mode; null = sequential
 let answeredIndex = -1, lastChoice = -1, advanceTimer = null, examTimer = null, topicError = false, pgRange = 14; let lastTickSec = -1;
 const k = s => state.cat + ':' + s;
 const examKey = () => 'exam:' + state.cat;
@@ -22,7 +23,7 @@ const topicsManifest = () => state.cat === 'CD' ? './topics.json' : './ab/topics
 const topicsDir = () => state.cat === 'CD' ? './topics/' : './ab/topics/';
 const maxTicket = () => allQuestions.reduce((m, q) => Math.max(m, q.ticket || 1), 1);
 const ctxKey = (m = state.mode, t = state.ticket, tp = state.topic) => m === 'ticket' ? 'ticket:' + t : m === 'topic' ? 'topic:' + tp : m;
-const titleOf = () => state.mode === 'exam' ? 'Экзамен' : state.mode === 'ticket' ? 'Билет ' + state.ticket : state.mode === 'topic' ? state.topic : state.mode === 'mistakes' ? 'Мои ошибки' : state.mode === 'review' ? 'Повторение' : 'Все вопросы';
+const titleOf = () => state.mode === 'exam' ? 'Экзамен' : state.mode === 'ticket' ? 'Билет ' + state.ticket : state.mode === 'topic' ? state.topic : state.mode === 'mistakes' ? 'Мои ошибки' : state.mode === 'review' ? 'Повторение' : 'Марафон';
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
 function migrateLegacy() {
   if (store.get('migrated5')) return;
@@ -77,6 +78,7 @@ function load() {
     state.mistakes = new Set(JSON.parse(store.get(k('mistakes')) || '[]'));
     state.done = new Set(JSON.parse(store.get(k('done')) || '[]'));
     state.mastered = new Set(JSON.parse(store.get(k('mastered')) || '[]'));
+    shuffleOrder = JSON.parse(store.get('marathShuffle') || 'null');
   } catch (e) {}
   state.index = parseInt(store.get(k('p:' + ctxKey())) || '0', 10) || 0;
   if (!entitled()) state.showAnswer = false;
@@ -160,6 +162,9 @@ async function rebuild() {
   clearAdvance(); topicError = false;
   try { state.ledger = JSON.parse(store.get(k('ans:' + ctxKey())) || '{}'); } catch (e) { state.ledger = {}; }
   let list = allQuestions;
+  if (state.mode === 'all' && shuffleOrder && shuffleOrder.length === allQuestions.length) {
+    list = shuffleOrder.map(i => allQuestions[i]);
+  }
   if (state.mode === 'exam') list = state.exam ? state.exam.ids.map(id => allQuestions.find(q => q.id === id)).filter(Boolean) : [];
   else if (state.mode === 'ticket') list = allQuestions.filter(q => q.ticket === state.ticket);
   else if (state.mode === 'mistakes') list = allQuestions.filter(q => state.mistakes.has(q.id));
@@ -499,6 +504,27 @@ function syncControls() {
   $('soundBtn').setAttribute('aria-label', state.sound ? 'Звук включён' : 'Звук выключен');
   document.querySelectorAll('#catSwitch button').forEach(b => b.classList.toggle('active', b.dataset.cat === state.cat));
 }
+window.__kzMarathon = {
+  isOn: function () { return !!shuffleOrder && shuffleOrder.length > 0; },
+  isAllMode: function () { return state.mode === 'all'; },
+  toggle: function (on) {
+    if (on) {
+      const n = allQuestions.length;
+      const ids = allQuestions.map(function (_, i) { return i; });
+      for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
+      shuffleOrder = ids;
+      store.set('marathShuffle', JSON.stringify(ids));
+      state.index = 0;
+    } else {
+      const cur = current[state.index];
+      shuffleOrder = null;
+      store.set('marathShuffle', 'null');
+      if (cur) { const idx = allQuestions.findIndex(function (q) { return q.id === cur.id; }); state.index = idx >= 0 ? idx : 0; }
+    }
+    save();
+    rebuild();
+  }
+};
 document.addEventListener('DOMContentLoaded', () => {
   let deferredPrompt = null;
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;

@@ -39,7 +39,7 @@
     </label>
   </div>
   <div class="appbar-mid" id="appbarMid" hidden>
-    <div class="appbar-titles"><span id="sectionTitle">Билет 1 · Все вопросы · 1 / 800</span><button class="chip" id="catChip" aria-label="Категория">CD</button></div>
+    <div class="appbar-titles"><span id="sectionTitle">Билет 1 · Марафон · 1 / 800</span><button class="chip" id="catChip" aria-label="Категория">CD</button></div>
     <div class="answered-row"><span class="chip" id="answeredChip" aria-live="polite">Отвечено 0 / 800</span></div>
   </div>
 </header>
@@ -120,8 +120,9 @@
         <li><b>Учёба без страха:</b> проходи билеты как тренажёр, а не как экзамен.</li>
         <li><b>Синергия с ошибками:</b> сначала разбираешь с подсказкой, потом закрепляешь без неё.</li>
         <li><b>Экономия времени:</b> меньше повторных прогонов — быстрее готовность к экзамену.</li>
-        <li><b>Пожизненно:</b> одна оплата 399 ₽ — доступ навсегда, без подписок.</li>
+        <li><b>Пожизненно и на двух устройствах:</b> одна оплата 399 ₽ — доступ навсегда, без подписок. Второй телефон или планшет подключается ссылкой из чека.</li>
       </ul>
+      <p class="info-lead">В режимах «Экзамен» и «Спринт» функция «Ответ» неактивна — для более честной оценки знаний.</p>
       <div class="price-card">
         <div class="price-row"><span class="price">399 ₽</span><span class="price-note">разово · пожизненный доступ</span></div>
         <p class="trial-line" id="infoTrialLine"></p>
@@ -157,6 +158,7 @@
           <div class="rc-row"><span>Сумма</span><span id="rcAmount"></span></div>
         </div>
         <button class="link-btn" id="copyRestoreLink" type="button">Ссылка для других устройств</button>
+        <p class="pay-hint">Открой эту ссылку на втором устройстве — доступ включится сам. Чек потерялся? «Восстановить покупку» по email или номеру заказа.</p>
       </div>
     </div>
   </section>
@@ -179,7 +181,7 @@
   <div class="sheet-head"><h2>Меню</h2><button class="icon-btn close" data-close>✕</button></div>
   <nav class="menu-list">
     <button class="menu-item" data-nav="home"><span class="mi-ic">🏠</span><span class="mi-body"><b>Главная</b><small>экран приветствия</small></span></button>
-    <button class="menu-item" data-nav="all"><span class="mi-ic">📚</span><span class="mi-body"><b>Все вопросы</b><small>800 подряд</small></span><span class="mi-badge" id="badgeAll"></span></button>
+    <button class="menu-item" data-nav="all"><span class="mi-ic">📚</span><span class="mi-body"><b>Марафон</b><small>800 подряд</small></span><span class="mi-badge" id="badgeAll"></span></button>
     <button class="menu-item" data-nav="ticket"><span class="mi-ic">🎫</span><span class="mi-body"><b>Билеты</b><small>40 билетов</small></span><span class="mi-badge" id="badgeTicket"></span></button>
     <button class="menu-item" data-nav="topic"><span class="mi-ic">📂</span><span class="mi-body"><b>Темы</b><small>26 разделов</small></span><span class="mi-badge" id="badgeTopic"></span></button>
     <button class="menu-item" data-nav="mistakes"><span class="mi-ic">❌</span><span class="mi-body"><b>Ошибки</b><small>работа над ошибками</small></span><span class="mi-badge" id="badgeMistakes"></span></button>

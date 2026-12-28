@@ -4,12 +4,9 @@
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
   function save(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) {} }
   var S = load();
-  S.runs = S.runs || []; S.answered = S.answered || {};
-  S.marathon = S.marathon || { mode: false, seed: 0, order: [], pos: 0, cat: 'CD' };
-  S.marathon.ledger = S.marathon.ledger || {};
+  S.runs = S.runs || [];
   function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function shuffled(ids, seed) { var r = mulberry(seed); var a = ids.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-  function newSeed() { var s; do { s = (Math.random() * 2147483647) | 0; } while (s === S.marathon.seed); return s; }
   function deviceSeed() { if (!S.device) { var a = new Uint32Array(1); if (window.crypto && window.crypto.getRandomValues) { window.crypto.getRandomValues(a); } else { a[0] = (Math.random() * 4294967296) >>> 0; } S.device = a[0] >>> 0; save(S); } return S.device; }
   function sprintSeed() { S.sprintRuns = (S.sprintRuns || 0) + 1; var s; do { s = (deviceSeed() ^ Math.imul(S.sprintRuns, 2654435761) ^ (Date.now() & 0xffffffff)) >>> 0; } while (s === S.lastSprintSeed); S.lastSprintSeed = s; save(S); return s; }
   function curCat() { var c = document.getElementById('catChip'); var t = c && (c.textContent || '').trim(); return t === 'AB' ? 'AB' : 'CD'; }
@@ -41,12 +38,15 @@
     'body{--bar-h:140px}' +
     'body[data-view="home"]{--bar-h:140px}' +
     'body[data-view="home"] .appbar{--bar-h:140px}' +
-    'body[data-view="quiz"],body[data-view="kzSprint"],body[data-view="kzMarathon"]{--bar-h:210px}' +
-    'body[data-view="kzSprint"] #stage,body[data-view="kzMarathon"] #stage{padding-top:2px;padding-bottom:calc(94px + env(safe-area-inset-bottom))}' +
-    'body[data-view="kzSprint"] .bg,body[data-view="kzMarathon"] .bg{display:none}' +
+    'body[data-view="quiz"],body[data-view="kzSprint"]{--bar-h:210px}' +
+    'body[data-view="kzSprint"] #stage{padding-top:2px;padding-bottom:calc(94px + env(safe-area-inset-bottom))}' +
+    'body[data-view="kzSprint"] .bg{display:none}' +
     '.kz-switch-col{display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:stretch}' +
     '.kz-switch-col .switch{width:100%;justify-content:space-between}' +
     '.kz-switch-col #catChip{align-self:flex-end;margin-top:2px}' +
+    '.kz-shuffle-row{display:none;justify-content:flex-end;margin:0 0 12px}' +
+    '.kz-shuffle-row .switch{min-height:44px;padding:6px 12px 6px 14px;border:1px solid var(--line);border-radius:40px;background:var(--surface-2)}' +
+    '.kz-shuffle-row .switch-label{display:inline;order:-1;font-size:13px;color:var(--text)}' +
     '.kz-qcard{padding:16px;box-shadow:none;animation:none}' +
     '.kz-qtext{font-size:18px;line-height:1.32;margin-bottom:12px;font-weight:750;letter-spacing:-.2px}' +
     '.kz-imgwrap{margin:0 0 12px;border-radius:var(--r-md);overflow:hidden;border:0;background:var(--surface);cursor:zoom-in;position:relative}' +
@@ -128,51 +128,64 @@
       if (idx === q.correct) { b.classList.add('correct'); } else if (idx === choice) { b.classList.add('wrong'); }
     });
   }
-  function setMid(title, answeredText) {
+  function setMid(title, answeredText, hideChip) {
     el('appbarMid').hidden = false;
     el('sectionTitle').textContent = title;
-    el('answeredChip').textContent = answeredText;
+    el('answeredChip').textContent = answeredText || '';
+    el('answeredChip').hidden = !!hideChip;
     el('catChip').hidden = false;
   }
   var APP_VIEWS = ['home', 'quiz', 'progress', 'info', 'done', 'empty', 'examResult'];
   var sprintSec = document.createElement('section'); sprintSec.id = 'kzSprintView'; sprintSec.hidden = true;
-  var marathonSec = document.createElement('section'); marathonSec.id = 'kzMarathonView'; marathonSec.hidden = true;
-  el('stage').appendChild(sprintSec); el('stage').appendChild(marathonSec);
+  el('stage').appendChild(sprintSec);
   function showKz(name) {
     APP_VIEWS.forEach(function (x) { var v = el(x + 'View'); if (v) { v.hidden = true; } });
     sprintSec.hidden = name !== 'kzSprint';
-    marathonSec.hidden = name !== 'kzMarathon';
     document.body.dataset.view = name;
     window.scrollTo(0, 0);
   }
   var lastAppView = 'home';
-  var bootResuming = !!(S.marathon.mode && S.marathon.order.length);
-  var bootResumeReady = false, bootAppShown = false;
-  function bootTryShow() {
-    if (bootResuming && bootResumeReady && bootAppShown) { showKz('kzMarathon'); bootResuming = false; }
-  }
   var appShow = window.show;
   window.show = function (v) {
     appShow(v);
     lastAppView = v;
-    sprintSec.hidden = true; marathonSec.hidden = true;
+    sprintSec.hidden = true;
     el('catChip').hidden = v !== 'quiz';
-    bootAppShown = true; bootTryShow();
+    el('answeredChip').hidden = false;
+    syncShuffle();
   };
   var appOpenSheet = window.openSheet;
   window.openSheet = function (id) { appOpenSheet(id); if (id === 'menuSheet') { updateBadge(); } };
-  document.addEventListener('pointerdown', function () { bootResuming = false; }, { once: true });
   var col = document.createElement('div'); col.className = 'kz-switch-col';
   var answerSwitch = el('answerSwitch');
   answerSwitch.insertAdjacentElement('beforebegin', col);
   col.appendChild(answerSwitch);
-  var shuffleLabel = document.createElement('label'); shuffleLabel.className = 'switch'; shuffleLabel.title = 'Случайный порядок вопросов марафона';
-  shuffleLabel.innerHTML = '<input type="checkbox" id="kzShuffle"><span class="track"><span class="knob"></span></span><span class="switch-label">Перемешать</span>';
-  col.appendChild(shuffleLabel);
-  var shuffleInput = el('kzShuffle');
   col.appendChild(el('catChip'));
   el('catChip').hidden = true;
-  function syncTg() { shuffleInput.checked = !!S.marathon.mode; }
+  // «Перемешать» — только на экране марафона (core-режим 'all')
+  var shuffleRow = document.createElement('div'); shuffleRow.className = 'kz-shuffle-row';
+  shuffleRow.innerHTML = '<label class="switch" id="kzShuffleLabel"><input type="checkbox" id="kzShuffle"><span class="track"><span class="knob"></span></span><span class="switch-label">Перемешать</span></label>';
+  el('card').insertAdjacentElement('beforebegin', shuffleRow);
+  var shuffleInput = el('kzShuffle');
+  function syncShuffle() {
+    var api = window.__kzMarathon;
+    var inMarathon = api && api.isAllMode() && document.body.dataset.view === 'quiz';
+    shuffleRow.style.display = inMarathon ? 'flex' : 'none';
+    if (api) { shuffleInput.checked = api.isOn(); }
+  }
+  shuffleInput.addEventListener('change', function () {
+    var api = window.__kzMarathon;
+    if (!api) { return; }
+    api.toggle(shuffleInput.checked);
+    syncShuffle();
+  });
+  // «Ответ» в спринте — как на экзамене: подсветка отключена, тумблер заблокирован
+  answerSwitch.addEventListener('click', function (e) {
+    if (document.body.dataset.view === 'kzSprint') {
+      e.preventDefault();
+      if (window.toast) { toast('В спринте подсказки отключены'); }
+    }
+  }, true);
   var SP = { active: false, bank: null, ids: [], idx: 0, ledger: {}, correct: 0, answered: 0, minutes: 3, tEnd: 0, tIv: 0, startISO: '', cat: 'CD' };
   var sprintQ = buildQBlock();
   sprintSec.innerHTML =
@@ -187,17 +200,9 @@
         '<button type="button" class="nav-btn primary big kz-start" id="kzStart">Старт</button>' +
       '</div>' +
       '<div id="kzRun" hidden></div>' +
-      '<div class="card done-card" id="kzDone" hidden><div class="done-badge">⚡</div><h2>Спринт завершён!</h2><p id="kzDoneStats"></p>' +
-        '<div class="done-actions"><button type="button" class="nav-btn primary" id="kzAgain">↺ Ещё раз</button><button type="button" class="nav-btn" id="kzToJournal">Журнал</button><button type="button" class="nav-btn ghost" id="kzMenu">Меню</button></div>' +
-      '</div>' +
     '</div>' +
     '<div id="kJournal" hidden><div class="card screen-card"><div class="screen-head"><h2>📓 Журнал спринтов</h2></div><div class="kz-jlist" id="kJList"></div></div></div>';
   el('kzRun').appendChild(sprintQ.root);
-  var marathonQ = buildQBlock();
-  marathonSec.appendChild(marathonQ.root);
-  var mDone = document.createElement('div'); mDone.className = 'card done-card'; mDone.hidden = true;
-  mDone.innerHTML = '<div class="done-badge">🔀</div><h2>Марафон пройден!</h2><p id="kzMDoneStats"></p><div class="done-actions"><button type="button" class="nav-btn primary" id="kzMAgain">↺ Ещё раз</button><button type="button" class="nav-btn ghost" id="kzMMenu">Меню</button></div>';
-  marathonSec.appendChild(mDone);
   function sprintRuns() { return S.runs.filter(function (r) { return r.type === 'sprint'; }); }
   function updateBadge() {
     var b = el('kzBadgeSprint'); if (!b) { return; }
@@ -236,7 +241,7 @@
   }
   function sprintMid() {
     if (document.body.dataset.view !== 'kzSprint') { return; }
-    setMid('Спринт · вопрос ' + (SP.idx + 1) + ' / ' + SP.ids.length, 'Отвечено ' + SP.answered + ' / ' + SP.ids.length);
+    setMid('Спринт · вопрос ' + (SP.idx + 1) + ' / ' + SP.ids.length, '', true);
   }
   function sprintPaint() {
     paintQ(sprintQ, SP.bank, SP.ids, SP.idx, SP.ledger, 'Спринт · ' + SP.cat, SP.cat, function (i, ok, q) {
@@ -264,7 +269,7 @@
       SP.startISO = new Date().toISOString();
       SP.tEnd = Date.now() + SP.minutes * 60000;
       SP.active = true;
-      el('kzSetup').hidden = true; el('kzDone').hidden = true; el('kzRun').hidden = false;
+      el('kzSetup').hidden = true; el('kzRun').hidden = false;
       sprintQ.hud.hidden = false;
       showKz('kzSprint'); setTab('train');
       sprintPaint(); sprintHud();
@@ -280,115 +285,33 @@
     S.runs.unshift({ type: 'sprint', start: SP.startISO, end: endISO, minutes: SP.minutes, secs: secs, correct: SP.correct, answered: SP.answered, total: SP.ids.length });
     save(S); updateBadge();
     el('kzRun').hidden = true; sprintQ.hud.hidden = true;
-    el('kzDone').hidden = false;
-    el('kzDoneStats').textContent = reason + ' · Верно: ' + SP.correct + ' · Отвечено: ' + SP.answered + ' · Время: ' + fmtDur(secs);
-    if (document.body.dataset.view === 'kzSprint') { setMid('Спринт · финиш', 'Отвечено ' + SP.answered + ' / ' + SP.ids.length); }
+    // Возврат на стартовый экран спринта (без карточки «Спринт завершён!»)
+    setTab('train'); el('kzSetup').hidden = false;
+    if (document.body.dataset.view === 'kzSprint') { setMid('Спринт', 'Заходов: ' + sprintRuns().length); }
+    if (window.toast) { toast('Спринт: ' + SP.correct + ' верно из ' + SP.answered + ' · ' + fmtDur(secs)); }
     sndWin();
   }
   el('kzStart').addEventListener('click', startSprint);
   sprintQ.end.addEventListener('click', function () { finishSprint('Досрочное завершение'); });
-  el('kzAgain').addEventListener('click', startSprint);
-  el('kzToJournal').addEventListener('click', function () { sndTap(); setTab('journal'); });
-  el('kzMenu').addEventListener('click', function () { openSheet('menuSheet'); });
   sprintQ.prev.addEventListener('click', function () { if (SP.idx > 0) { SP.idx--; sprintPaint(); } });
   sprintQ.next.addEventListener('click', function () { if (SP.idx < SP.ids.length - 1) { SP.idx++; sprintPaint(); } });
   function openSprintScreen() {
     showKz('kzSprint');
-    if (SP.active) { setTab('train'); el('kzSetup').hidden = true; el('kzDone').hidden = true; el('kzRun').hidden = false; sprintQ.hud.hidden = false; sprintPaint(); sprintHud(); }
-    else {
+    if (SP.active) {
+      setTab('train'); el('kzSetup').hidden = true; el('kzRun').hidden = false; sprintQ.hud.hidden = false;
+      sprintPaint(); sprintHud();
+    } else {
       setTab('train'); el('kzRun').hidden = true; sprintQ.hud.hidden = true;
-      var showDone = !el('kzDone').hidden && sprintRuns().length > 0;
-      el('kzDone').hidden = !showDone; el('kzSetup').hidden = showDone;
+      el('kzSetup').hidden = false;
+      setMid('Спринт', 'Заходов: ' + sprintRuns().length);
     }
-    setMid('Спринт', 'Заходов: ' + sprintRuns().length);
   }
-  var M = { bank: null, ids: [], idx: 0, startISO: '' };
-  function marathonMid() {
-    if (document.body.dataset.view !== 'kzMarathon') { return; }
-    var done = Object.keys(S.marathon.ledger).length;
-    setMid('Марафон · перемешано · ' + (M.idx + 1) + ' / ' + M.ids.length, 'Отвечено ' + done + ' / ' + M.ids.length);
-  }
-  function marathonPaint() {
-    paintQ(marathonQ, M.bank, M.ids, M.idx, S.marathon.ledger, 'Марафон · ' + S.marathon.cat, S.marathon.cat, function (i, ok, q) {
-      if (S.marathon.ledger[q.id]) { return; }
-      S.marathon.ledger[q.id] = { c: i, ok: ok };
-      S.answered[q.id] = true; save(S);
-      if (ok) { sndOk(); } else { sndBad(); }
-      lockAnswers(marathonQ, q, i);
-      marathonQ.auto.classList.add('pending');
-      marathonMid();
-      setTimeout(function () {
-        if (!S.marathon.mode) { return; }
-        if (M.idx >= M.ids.length - 1) { finishMarathon(); return; }
-        M.idx++; S.marathon.pos = M.idx; save(S); marathonPaint();
-      }, 900);
-    });
-    marathonMid();
-  }
-  function openMarathonRun(fresh) {
-    var cat = fresh ? curCat() : (S.marathon.cat || curCat());
-    fetchBank(function (b) {
-      if (!b.length) { shuffleInput.checked = false; S.marathon.mode = false; save(S); window.show('quiz'); return; }
-      if (fresh) {
-        S.marathon.cat = cat;
-        S.marathon.seed = newSeed();
-        var ids = b.map(function (q) { return q.id; }).filter(function (id) { return !S.answered[id]; });
-        if (!ids.length) {
-          S.marathon.mode = false; save(S); syncTg(); bootResuming = false;
-          if (window.toast) { toast('Все вопросы уже отвечены — марафону нечего перемешивать'); }
-          window.show(lastAppView);
-          return;
-        }
-        S.marathon.order = shuffled(ids, S.marathon.seed);
-        S.marathon.pos = 0; S.marathon.ledger = {};
-        S.marathon.mode = true; save(S);
-        M.startISO = new Date().toISOString();
-      }
-      M.bank = b; M.ids = S.marathon.order;
-      M.idx = Math.min(S.marathon.pos || 0, Math.max(0, M.ids.length - 1));
-      if (!M.startISO) { M.startISO = new Date().toISOString(); }
-      mDone.hidden = true; marathonQ.root.hidden = false;
-      showKz('kzMarathon');
-      marathonPaint();
-      syncTg();
-      bootResumeReady = true; bootTryShow();
-      sndTap();
-    }, cat);
-  }
-  function finishMarathon() {
-    var done = Object.keys(S.marathon.ledger).length;
-    var ok = Object.keys(S.marathon.ledger).filter(function (id) { return S.marathon.ledger[id].ok; }).length;
-    S.runs.unshift({ type: 'marathon', start: M.startISO, end: new Date().toISOString(), minutes: 0, correct: ok, answered: done, total: M.ids.length });
-    S.marathon.mode = false; S.marathon.order = []; S.marathon.pos = 0; S.marathon.ledger = {}; save(S);
-    syncTg();
-    marathonQ.root.hidden = true; mDone.hidden = false;
-    el('kzMDoneStats').textContent = 'Верно: ' + ok + ' · Отвечено: ' + done + ' · Порядок: случайный';
-    if (document.body.dataset.view === 'kzMarathon') { setMid('Марафон · финиш', 'Отвечено ' + done + ' / ' + M.ids.length); }
-    sndWin();
-  }
-  function stopMarathon() {
-    S.marathon.mode = false; S.marathon.order = []; S.marathon.pos = 0; S.marathon.ledger = {}; save(S);
-    syncTg();
-    window.show(lastAppView === 'kzSprint' || lastAppView === 'kzMarathon' ? 'home' : lastAppView);
-    sndTap();
-  }
-  shuffleInput.addEventListener('change', function () {
-    if (shuffleInput.checked) { openMarathonRun(!S.marathon.mode || !S.marathon.order.length); }
-    else { stopMarathon(); }
-  });
-  marathonQ.prev.addEventListener('click', function () { if (M.idx > 0) { M.idx--; S.marathon.pos = M.idx; save(S); marathonPaint(); } });
-  marathonQ.next.addEventListener('click', function () { if (M.idx < M.ids.length - 1) { M.idx++; S.marathon.pos = M.idx; save(S); marathonPaint(); } });
-  el('kzMAgain').addEventListener('click', function () { openMarathonRun(true); });
-  el('kzMMenu').addEventListener('click', function () { openSheet('menuSheet'); });
   document.addEventListener('keydown', function (e) {
-    var v = document.body.dataset.view;
-    if (v !== 'kzSprint' && v !== 'kzMarathon') { return; }
+    if (document.body.dataset.view !== 'kzSprint') { return; }
     if (!el('scrim').hidden || !el('lightbox').hidden) { return; }
-    var v2 = v === 'kzSprint' ? sprintQ : marathonQ;
-    var nav = v === 'kzSprint' ? (SP.active ? SP : null) : (S.marathon.mode ? M : null);
-    if (!nav) { return; }
-    if (e.key === 'ArrowRight') { v2.next.click(); } else if (e.key === 'ArrowLeft') { v2.prev.click(); }
-    else if (/^[1-9]$/.test(e.key)) { var b = v2.answers.children[+e.key - 1]; if (b && !b.disabled) { b.click(); } }
+    if (!SP.active) { return; }
+    if (e.key === 'ArrowRight') { sprintQ.next.click(); } else if (e.key === 'ArrowLeft') { sprintQ.prev.click(); }
+    else if (/^[1-9]$/.test(e.key)) { var b = sprintQ.answers.children[+e.key - 1]; if (b && !b.disabled) { b.click(); } }
   });
   document.addEventListener('DOMContentLoaded', function () {
     var infoItem = document.querySelector('.menu-item[data-nav="info"]');
@@ -402,9 +325,7 @@
       item.addEventListener('click', function () { sndTap(); closeSheets(); openSprintScreen(); });
     }
     updateBadge();
-    syncTg();
-    if (S.marathon.mode && S.marathon.order.length) { openMarathonRun(false); }
-    else if (S.marathon.mode) { S.marathon.mode = false; save(S); syncTg(); }
+    syncShuffle();
   });
-  syncTg();
+  syncShuffle();
 })();
