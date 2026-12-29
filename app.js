@@ -285,11 +285,11 @@ function render(resetScroll = false) {
   if (rec) { answeredIndex = state.index; lastChoice = rec.c; }
   const answered = answeredIndex === state.index;
   if (resetScroll) window.scrollTo(0, 0);
-  const section = isExam || state.mode === 'ticket' ? titleOf() : 'Билет ' + q.ticket + ' · ' + titleOf();
+  const section = (state.mode === 'mistakes' || state.mode === 'review') ? 'Билет ' + q.ticket + ' · ' + titleOf() : titleOf();
   $('sectionTitle').textContent = section + ' · ' + (state.index + 1) + ' / ' + total;
   $('catChip').textContent = state.cat;
   paintProgress();
-  $('qChip').textContent = isExam ? 'Экзамен' : state.cat + ' · ' + (state.mode === 'review' ? 'Повторение' : 'Билет ' + q.ticket);
+  $('qChip').textContent = isExam ? 'Экзамен' : state.cat + ' · ' + ((state.mode === 'mistakes' || state.mode === 'ticket') ? 'Билет ' + q.ticket : titleOf());
   if (isExam && state.exam) {
     tick();
     $('examDots').innerHTML = Array.from({ length: EXAM_MAX_WRONG + 1 }, (_, i) => '<i class="' + (i < state.exam.wrong.length ? 'hit' : '') + '"></i>').join('');
